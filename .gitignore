@@ -1,0 +1,4 @@
+node_modules
+.pnpm-workspace-state.json
+.DS_Store
+.env

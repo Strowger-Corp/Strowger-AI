@@ -1,0 +1,10 @@
+{
+  "name": "@strowger/shared",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "build": "echo \"build:todo\"",
+    "lint": "echo \"lint:todo\"",
+    "test": "echo \"test:todo\""
+  }
+}

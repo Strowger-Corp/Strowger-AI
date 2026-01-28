@@ -1,0 +1,11 @@
+{
+  "name": "@strowger/worker",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "dev": "echo \"dev:todo\"",
+    "build": "echo \"build:todo\"",
+    "lint": "echo \"lint:todo\"",
+    "test": "echo \"test:todo\""
+  }
+}

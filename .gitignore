@@ -1,0 +1,17 @@
+# Node
+node_modules/
+*.log
+
+# Env / secrets
+.env
+.env.*
+tokens/
+secrets/
+
+# POC artifacts
+poc-mcp/artifacts/
+
+# IDE
+.cursor/*cache*
+.vscode/*.log
+.DS_Store

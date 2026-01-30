@@ -18,3 +18,4 @@ poc_mcp_local:
   rules:
     - changes:
         - poc-mcp/**/*
+        - .gitlab-ci.yml

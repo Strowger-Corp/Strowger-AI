@@ -1,0 +1,21 @@
+stages:
+  - test
+
+poc_mcp_local:
+  stage: test
+  image: node:24-alpine
+  cache:
+    key:
+      files:
+        - poc-mcp/local-server/package-lock.json
+        - poc-mcp/local-client-test/package-lock.json
+    paths:
+      - poc-mcp/local-server/node_modules/
+      - poc-mcp/local-client-test/node_modules/
+  script:
+    - cd poc-mcp/local-server && npm ci && npm run build
+    - cd ../local-client-test && npm ci && npm run test:poc
+  rules:
+    - changes:
+        - poc-mcp/**/*
+        - .gitlab-ci.yml

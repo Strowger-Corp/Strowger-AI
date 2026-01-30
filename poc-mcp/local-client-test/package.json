@@ -1,0 +1,12 @@
+{
+  "name": "poc-mcp-local-client-test",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:poc": "node src/test-poc.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.3"
+  }
+}

@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-// ✅ IMPORTANT: never use console.log in stdio MCP server
+// Never use console.log in stdio MCP server (it corrupts the JSON-RPC stream).
 const DEBUG = process.env.MCP_DEBUG === "1";
 const log = (...args: any[]) => {
   if (DEBUG) console.error("[local-server]", ...args);
@@ -106,7 +106,6 @@ server.tool(
 );
 
 async function main() {
-  // log("starting..."); // ✅ ok (stderr)
   const transport = new StdioServerTransport();
   const prevOnError = transport.onerror;
   transport.onerror = (error) => {
@@ -143,7 +142,6 @@ async function main() {
       resolve();
     };
   });
-  // log("connected (waiting for client)"); // ✅ ok (stderr)
 }
 
 main().catch((err) => {

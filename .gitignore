@@ -6,6 +6,7 @@ node_modules/
 # Env / secrets
 .env
 .env.*
+!.env.example
 tokens/
 secrets/
 
@@ -14,6 +15,9 @@ poc-mcp/artifacts/
 
 # Build output
 dist/
+
+# Local docs (not for upstream)
+poc-mcp/docs/upstream-sync.md
 
 # IDE / tools
 .cursor/*cache*

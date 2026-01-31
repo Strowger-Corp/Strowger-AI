@@ -1,6 +1,7 @@
 # Node
 node_modules/
 *.log
+.pnpm-store/
 
 # Env / secrets
 .env
@@ -14,7 +15,9 @@ poc-mcp/artifacts/
 # Build output
 dist/
 
-# IDE
+# IDE / tools
 .cursor/*cache*
 .vscode/*.log
+.claude/
 .DS_Store
+nul

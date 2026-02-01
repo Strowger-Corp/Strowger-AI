@@ -4,17 +4,19 @@ stages:
 poc_mcp_local:
   stage: test
   image: node:24-alpine
+  before_script:
+    - corepack enable && corepack prepare pnpm@10.6.2 --activate
   cache:
     key:
       files:
-        - poc-mcp/local-server/package-lock.json
-        - poc-mcp/local-client-test/package-lock.json
+        - poc-mcp/local-server/pnpm-lock.yaml
+        - poc-mcp/local-client-test/pnpm-lock.yaml
     paths:
       - poc-mcp/local-server/node_modules/
       - poc-mcp/local-client-test/node_modules/
   script:
-    - cd poc-mcp/local-server && npm ci && npm run build
-    - cd ../local-client-test && npm ci && npm run test:poc
+    - cd poc-mcp/local-server && pnpm install --frozen-lockfile && pnpm run build
+    - cd ../local-client-test && pnpm install --frozen-lockfile && pnpm run test:poc
   rules:
     - changes:
         - poc-mcp/**/*

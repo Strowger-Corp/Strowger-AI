@@ -1,28 +1,5 @@
 {
-  "inputs": [
-    {
-      "type": "promptString",
-      "id": "google-client-id",
-      "description": "Google OAuth Client ID (from Google Cloud Console)",
-      "password": false
-    },
-    {
-      "type": "promptString",
-      "id": "google-client-secret",
-      "description": "Google OAuth Client Secret",
-      "password": true
-    }
-  ],
   "servers": {
-    "google-calendar": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "google-calendar-mcp"],
-      "env": {
-        "GOOGLE_CLIENT_ID": "${input:google-client-id}",
-        "GOOGLE_CLIENT_SECRET": "${input:google-client-secret}"
-      }
-    },
     "outlook-calendar": {
       "type": "http",
       "url": "https://outlook-calendar.mintmcp.com/mcp"

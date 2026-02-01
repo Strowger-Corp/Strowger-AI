@@ -1,13 +1,5 @@
 {
   "mcpServers": {
-    "google-calendar": {
-      "command": "npx",
-      "args": ["-y", "google-calendar-mcp"],
-      "env": {
-        "GOOGLE_CLIENT_ID": "${env:GOOGLE_CLIENT_ID}",
-        "GOOGLE_CLIENT_SECRET": "${env:GOOGLE_CLIENT_SECRET}"
-      }
-    },
     "outlook-calendar": {
       "url": "https://outlook-calendar.mintmcp.com/mcp"
     }

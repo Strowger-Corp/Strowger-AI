@@ -78,7 +78,7 @@ async function testMintMCPOutlook(): Promise<void> {
       log("test", `❌ Error listing tools: ${errorText}`);
       if (errorText.includes("authentication") || errorText.includes("401")) {
         log("test", "\n⚠️  Authentication required. This is expected.");
-        log("test", "See poc-mcp/docs/troubleshooting-oauth.md for solutions.");
+        log("test", "See poc-mcp/docs/poc-05-06-mintmcp-setup.md (section Erreurs courantes) for solutions.");
       }
     }
 

@@ -82,7 +82,7 @@
   1. Liste des serveurs MCP dans VS Code (outlook-calendar visible)
   2. Tools/list visible dans Copilot (6 tools)
   3. Output d'un tool call calendar (list_events ou list_calendars)
-- [ ] Ajouter les screenshots dans `poc-mcp/docs/evidence/` ou en attachments de la MR
+- [ ] Ajouter les screenshots en attachments de la MR
 - [ ] Mettre a jour ce fichier avec les captures
 
 ---

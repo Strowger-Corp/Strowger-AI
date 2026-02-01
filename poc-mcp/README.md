@@ -53,10 +53,24 @@ cd ../local-client-test && pnpm install && pnpm run test:poc
 ```
 
 ## Structure
-- local-server/
-- local-client-test/
-- mintmcp-client/
-- llm-runner/
-- langgraph/
-- docs/
-- artifacts/ (gitignored)
+- `local-server/` — Serveur MCP stdio (health_ping, get_time)
+- `local-client-test/` — Client JSON-RPC stdio
+- `mintmcp-client/` — Client HTTP pour Google Calendar + demo runner
+- `llm-runner/` — LLM Runner : LLM → MCP (POC-11)
+- `langgraph/` — LangGraph integration (POC-12)
+- `docs/` — Documentation par issue
+- `artifacts/` — Logs de demo (gitignored)
+
+## Avancement des issues
+
+| Issue | Description | Statut |
+|---|---|---|
+| POC-MCP-05 | MintMCP Remote Setup (Google + Outlook) | Done |
+| POC-MCP-06 | Demo Runner + log artifact | Done |
+| POC-MCP-07 | VS Code Copilot Agent | Partiel (quota Copilot) |
+| POC-MCP-08 | Cursor Agent | Partiel (OAuth MintMCP) |
+| POC-MCP-09 | IDE Demo Playbook | Done |
+| POC-MCP-10 | Securite & hygiene | Done |
+| POC-MCP-11 | LLM Runner | A faire |
+| POC-MCP-12 | LangGraph integration | A faire |
+| POC-MCP-13 | Evidence Pack + MR finale | A faire |

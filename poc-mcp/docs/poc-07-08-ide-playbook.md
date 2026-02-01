@@ -54,7 +54,7 @@ Cree un evenement "Test MCP" demain a 10h dans mon calendrier Outlook
 
 ## Etape 4 : Capturer les preuves (screenshots)
 
-Pour le dossier evidence (`poc-mcp/docs/evidence.md`), capturer :
+Pour le dossier evidence (`poc-mcp/docs/poc-07-evidence-vscode.md`), capturer :
 
 1. **Screenshot 1** : Liste des serveurs MCP dans VS Code → outlook-calendar visible
 2. **Screenshot 2** : Tools detectes (6 tools listes)

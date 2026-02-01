@@ -95,7 +95,7 @@ Le package `google-calendar-mcp` n'implemente pas le vrai protocole MCP (c'est d
 | `poc-mcp/mintmcp-client/src/tools-list.ts` | Script : liste les endpoints disponibles |
 | `poc-mcp/mintmcp-client/src/calendar-list.ts` | Script : liste les calendriers |
 | `poc-mcp/mintmcp-client/src/events-list.ts` | Script : liste les evenements a venir |
-| `poc-mcp/docs/mintmcp-setup.md` | Documentation complete (equipe + admin) |
+| `poc-mcp/docs/poc-05-06-mintmcp-setup.md` | Documentation complete (equipe + admin) |
 | `.vscode/mcp.json` | Config MCP pour VS Code (Outlook) |
 | `.cursor/mcp.json` | Config MCP pour Cursor (Outlook) |
 | `.windsurf/mcp.json` | Config MCP pour Windsurf (Outlook) |

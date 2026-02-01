@@ -70,7 +70,7 @@
 | Copilot voit les tools calendars | **OK** | 6 tools Outlook detectes |
 | Tool call OK Google Calendar | **N/A** | Pas un vrai serveur MCP |
 | Tool call OK Outlook Calendar | **En attente** | Quota Copilot epuise |
-| Screenshots dans evidence.md | **En cours** | A completer manuellement |
+| Screenshots dans poc-07-evidence-vscode.md | **En cours** | A completer manuellement |
 
 ---
 

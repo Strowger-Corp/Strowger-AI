@@ -8,7 +8,7 @@
 > **ERRATUM (POC-MCP-05)** : Le package `@mintmcp/outlook-calendar` n'existe pas sur npm.
 > MintMCP Outlook Calendar est un **service HTTP hosted** accessible via
 > `https://outlook-calendar.mintmcp.com/mcp`. Les commandes `npx -y @mintmcp/outlook-calendar`
-> mentionnées dans ce document ne fonctionnent pas. Voir `poc-mcp/docs/mintmcp-setup.md`
+> mentionnées dans ce document ne fonctionnent pas. Voir `poc-mcp/docs/poc-05-06-mintmcp-setup.md`
 > pour la configuration correcte.
 
 ---

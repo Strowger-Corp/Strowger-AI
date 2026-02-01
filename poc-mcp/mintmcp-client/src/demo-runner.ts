@@ -73,7 +73,7 @@ async function runStep<T>(
     out(`Status: ERROR`);
     out(`Error: ${msg}`);
     if (msg.includes("authentication") || msg.includes("token") || msg.includes("OAuth")) {
-      out(`→ Run OAuth flow first. See poc-mcp/docs/mintmcp-setup.md (Etape 3)`);
+      out(`→ Run OAuth flow first. See poc-mcp/docs/poc-05-06-mintmcp-setup.md (Etape 3)`);
     }
     return { name, ok: false };
   }

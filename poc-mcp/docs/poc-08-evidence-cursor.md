@@ -83,7 +83,7 @@
 
 ## Playbook
 
-Voir [ide-demo.md](ide-demo.md) pour les etapes detaillees. Les etapes sont les memes que VS Code, mais dans Cursor :
+Voir [poc-07-08-ide-playbook.md](poc-07-08-ide-playbook.md) pour les etapes detaillees. Les etapes sont les memes que VS Code, mais dans Cursor :
 
 1. **Verifier le serveur** : Cursor Settings (`Ctrl+,`) > chercher "MCP" > outlook-calendar visible
 2. **Tester un tool call** : Cursor Composer (`Ctrl+I`) > Agent mode > "liste mes evenements Outlook"

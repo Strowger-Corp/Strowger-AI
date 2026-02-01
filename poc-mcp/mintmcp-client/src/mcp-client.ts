@@ -24,7 +24,7 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, label: str
   });
 }
 
-export async function mcpFetch<T = unknown>(endpoint: string, method: "GET" | "POST" = "GET", body?: object): Promise<T> {
+export async function mcpFetch<T = unknown>(endpoint: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: object): Promise<T> {
   const url = `${BASE_URL}${endpoint}`;
   const opts: RequestInit = { method };
   if (body) {
@@ -34,7 +34,15 @@ export async function mcpFetch<T = unknown>(endpoint: string, method: "GET" | "P
 
   const res = await fetch(url, opts);
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} ${res.statusText} — ${url}`);
+    const errorText = await res.text();
+    let errorMessage = `HTTP ${res.status} ${res.statusText} — ${url}`;
+    try {
+      const errorJson = JSON.parse(errorText);
+      errorMessage += `\nError details: ${JSON.stringify(errorJson, null, 2)}`;
+    } catch {
+      errorMessage += `\nResponse: ${errorText}`;
+    }
+    throw new Error(errorMessage);
   }
   const json = await res.json() as Record<string, unknown>;
 
@@ -57,7 +65,7 @@ export function spawnGoogleCalendarServer(): ChildProcess {
     console.error(
       "[error] Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET.\n" +
       "Copy .env.example to .env and fill in your credentials.\n" +
-      "See poc-mcp/docs/mintmcp-setup.md for setup instructions."
+      "See poc-mcp/docs/poc-05-06-mintmcp-setup.md for setup instructions."
     );
     process.exit(1);
   }

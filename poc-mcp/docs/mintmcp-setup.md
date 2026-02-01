@@ -52,22 +52,24 @@ Microsoft Graph API (OAuth geree par MintMCP)
 
 ---
 
-## Google Calendar — Setup et utilisation
+## Pour l'equipe — 2 cas de test
 
-### Pour l'equipe (quickstart)
+### Cas 1 : Google Calendar via terminal (sans IDE)
 
-> Le projet Google Cloud Console est deja configure. Vous n'avez **pas** besoin de creer un projet Google Cloud.
-> Demandez a l'admin de vous ajouter comme **test user** (voir section Admin ci-dessous).
+> Fonctionne sur n'importe quel poste avec Node.js. Pas besoin de VS Code, Cursor ou autre IDE.
+> Le projet Google Cloud Console est deja configure. Demandez a l'admin de vous ajouter comme **test user**.
 
 #### Prerequis
 
 - [Volta](https://volta.sh/) installe (`volta install pnpm@10.6.2`)
 - Node 24.13.0 (gere automatiquement par Volta)
+- Un compte Google (l'admin doit vous ajouter comme test user)
 
-#### Etape 1 : Installer les dependances
+#### Etape 1 : Cloner et installer
 
 ```bash
-cd poc-mcp/mintmcp-client
+git clone git@gitlab.com:Hamzaamd/strowger-ai.git
+cd strowger-ai/poc-mcp/mintmcp-client
 pnpm install
 ```
 
@@ -86,9 +88,9 @@ GOOGLE_CLIENT_SECRET=GOCSPX-xxxx
 
 > Les valeurs `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` sont **les memes pour toute l'equipe**. Demandez-les a l'admin du projet (ne pas les partager en public).
 
-#### Etape 3 : OAuth (une seule fois)
+#### Etape 3 : Authentification OAuth (une seule fois)
 
-Le serveur `google-calendar-mcp` a besoin d'un token OAuth pour acceder a **votre** calendrier Google personnel. Cette etape se fait une seule fois par poste.
+Le serveur a besoin d'un token OAuth pour acceder a **votre** calendrier Google personnel. Cette etape se fait **une seule fois** par poste.
 
 **Windows (PowerShell) :**
 ```powershell
@@ -99,7 +101,7 @@ npx -y google-calendar-mcp
 
 **Linux/macOS :**
 ```bash
-source .env  # ou export GOOGLE_CLIENT_ID=... et GOOGLE_CLIENT_SECRET=...
+source .env
 npx -y google-calendar-mcp
 ```
 
@@ -118,35 +120,113 @@ Le serveur demarre sur `http://localhost:3000`. Ensuite :
 
 #### Etape 4 : Tester
 
-**Option A — Demo runner (recommande)** :
-
 ```bash
 pnpm run mintmcp:demo
 ```
 
-Cette commande execute les 3 appels d'un coup et genere un log dans `poc-mcp/artifacts/mintmcp-demo.log`.
+Resultat attendu :
 
-Resultat attendu : `Demo complete — 3/3 steps passed`
-
-**Option B — Scripts individuels** :
-
-```bash
-pnpm run tools:list       # Liste les endpoints disponibles (9 attendus)
-pnpm run calendar:list    # Liste vos calendriers Google
-pnpm run events:list      # Liste vos prochains evenements
+```
+============================================
+  MintMCP Demo Runner
+============================================
+--- Step 1/3: tools/list ---
+Status: OK
+Endpoints: 9
+--- Step 2/3: list_calendars ---
+Status: OK
+Calendars: 3
+--- Step 3/3: get_calendar_events (next 24h) ---
+Status: OK
+Events: 20
+============================================
+  Demo complete — 3/3 steps passed
+  Log: poc-mcp/artifacts/mintmcp-demo.log
+============================================
 ```
 
-#### Resultat attendu
+Le fichier `poc-mcp/artifacts/mintmcp-demo.log` contient le log complet.
 
-- `tools:list` — 9 endpoints (auth/url, calendars, events, events/upcoming, etc.)
-- `calendar:list` — au moins 1 calendrier (votre calendrier principal)
-- `events:list` — liste d'evenements (ou vide si aucun evenement a venir)
+Scripts individuels disponibles :
 
-> **Limitation** : ces scripts communiquent avec `google-calendar-mcp` via HTTP REST. Ce n'est **pas** le protocole MCP standard. Ce serveur ne peut pas etre utilise comme outil MCP dans un IDE.
+```bash
+pnpm run tools:list       # 9 endpoints
+pnpm run calendar:list    # vos calendriers Google
+pnpm run events:list      # vos prochains evenements
+```
+
+> **Limitation** : Google Calendar fonctionne uniquement via ces scripts (API REST). Ce n'est **pas** un vrai serveur MCP — il ne peut pas etre utilise comme outil dans un IDE.
 
 ---
 
-### Pour l'admin (setup initial du projet Google Cloud)
+### Cas 2 : Outlook Calendar via IDE (VS Code, Cursor ou Windsurf)
+
+> Necessite un IDE compatible MCP. Aucune configuration locale, aucun token a gerer.
+
+#### Prerequis
+
+- **VS Code** avec l'extension GitHub Copilot (abonnement Copilot Pro ou Business)
+- **ou Cursor** (version desktop, pas cursor.com)
+- **ou Windsurf** (version desktop)
+
+#### Etape 1 : Ouvrir le projet
+
+Ouvrir le dossier `strowger-ai` dans votre IDE.
+
+#### Etape 2 : Verifier le serveur MCP
+
+Le fichier de config MCP est deja dans le repo et sera detecte automatiquement :
+
+- VS Code : `.vscode/mcp.json`
+- Cursor : `.cursor/mcp.json`
+- Windsurf : `.windsurf/mcp.json`
+
+**VS Code** : `Ctrl+Shift+P` → `MCP: List Servers` → `outlook-calendar` doit apparaitre
+
+**Cursor** : Settings (`Ctrl+,`) → `Tools & MCP` → `outlook-calendar` doit apparaitre
+
+**Windsurf** : Settings → MCP → `outlook-calendar` doit apparaitre
+
+#### Etape 3 : Authentification Microsoft (une seule fois)
+
+1. Cliquer **Start Server** (VS Code) ou **Connect** (Cursor)
+2. Une fenetre navigateur s'ouvre avec la page d'autorisation Microsoft
+3. Se connecter avec **votre compte Microsoft/Outlook**
+4. Accepter les permissions (lecture/ecriture calendriers)
+5. Le serveur passe en statut **Running** (pastille verte)
+
+> **Erreur connue (Cursor)** : MintMCP peut retourner "Invalid redirect URL" au callback. Si c'est le cas, reessayer ou utiliser VS Code a la place.
+
+#### Etape 4 : Tester un tool call
+
+Dans le chat IA de votre IDE :
+
+```
+Liste mes evenements Outlook
+```
+
+ou :
+
+```
+Cree un evenement "Test POC MCP" demain a 10h dans mon Outlook
+```
+
+L'agent doit appeler un des 6 tools MCP et afficher le resultat.
+
+**Tools Outlook disponibles** (6) :
+
+| Tool | Description |
+|---|---|
+| `list_calendars` | Liste les calendriers Outlook |
+| `list_events` | Liste les evenements |
+| `create_event` | Cree un evenement |
+| `update_event` | Modifie un evenement |
+| `delete_event` | Supprime un evenement |
+| `search_events` | Recherche dans les evenements |
+
+---
+
+## Pour l'admin (setup initial du projet Google Cloud)
 
 > Cette section ne concerne que la personne qui configure le projet Google Cloud Console pour la premiere fois.
 
@@ -302,5 +382,6 @@ Aucun token local. Pour reauthentifier, se deconnecter de MintMCP via le navigat
 | `Access blocked: app not verified` | Pas ajoute comme test user | Demander a l'admin de vous ajouter |
 | `Token expired` | Token Google non rafraichi | Supprimer `token.json` et refaire OAuth |
 | `Redirect URI mismatch` | URI mal configuree | Verifier que le type de credential est "Desktop app" |
+| `Invalid redirect URL` (MintMCP) | Redirect URI non configure dans Azure AD de MintMCP | **Probleme connu** : utiliser la solution self-hosted (voir ci-dessous) ou contacter MintMCP |
 | `Copilot quota reached` | Quota GitHub Copilot epuise | Attendre la reinitialisation ou upgrader l'abonnement |
 | `Failed to parse message` (VS Code) | Le serveur n'implemente pas MCP | Normal pour `google-calendar-mcp` — utiliser les scripts TypeScript |

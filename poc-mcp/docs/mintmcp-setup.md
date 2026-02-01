@@ -61,9 +61,26 @@ Microsoft Graph API (OAuth geree par MintMCP)
 
 #### Prerequis
 
-- [Volta](https://volta.sh/) installe (`volta install pnpm@10.6.2`)
-- Node 24.13.0 (gere automatiquement par Volta)
-- Un compte Google (l'admin doit vous ajouter comme test user)
+1. Installer [Volta](https://volta.sh/) (gestionnaire de versions Node/pnpm) :
+
+   **Windows (PowerShell admin)** :
+   ```powershell
+   winget install Volta.Volta
+   ```
+
+   **Linux/macOS** :
+   ```bash
+   curl https://get.volta.sh | bash
+   ```
+
+2. Installer pnpm via Volta :
+   ```bash
+   volta install pnpm@10.6.2
+   ```
+
+   > **Node 24.13.0** sera installe automatiquement par Volta quand vous entrerez dans le projet (version epinglee dans `package.json`). Vous n'avez rien a faire.
+
+3. Un compte Google (l'admin doit vous ajouter comme test user)
 
 #### Etape 1 : Cloner et installer
 

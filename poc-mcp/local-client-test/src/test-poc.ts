@@ -1,28 +1,44 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
-function now() {
+function now(): string {
   return new Date().toISOString();
 }
 
-function withTimeout(promise, ms, label) {
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(`Timeout ${label} after ${ms}ms`)), ms);
-    promise.then((v) => { clearTimeout(t); resolve(v); })
-           .catch((e) => { clearTimeout(t); reject(e); });
+    promise
+      .then((v) => { clearTimeout(t); resolve(v); })
+      .catch((e) => { clearTimeout(t); reject(e); });
   });
 }
 
-class JsonRpcStdioClient {
-  constructor(proc) {
-    this.proc = proc;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.buf = "";
+interface JsonRpcMessage {
+  jsonrpc: string;
+  id?: number;
+  method?: string;
+  result?: unknown;
+  error?: { message?: string };
+}
 
-    proc.stdout.on("data", (chunk) => this.#onData(chunk));
+interface PendingRequest {
+  resolve: (value: unknown) => void;
+  reject: (reason: Error) => void;
+}
+
+class JsonRpcStdioClient {
+  private proc: ChildProcess;
+  private nextId = 1;
+  private pending = new Map<number, PendingRequest>();
+  private buf = "";
+
+  constructor(proc: ChildProcess) {
+    this.proc = proc;
+
+    proc.stdout!.on("data", (chunk: Buffer) => this.onData(chunk));
     proc.on("exit", (code, signal) => {
       const msg = new Error(`Server exited (code=${code}, signal=${signal})`);
       for (const { reject } of this.pending.values()) reject(msg);
@@ -30,14 +46,14 @@ class JsonRpcStdioClient {
     });
   }
 
-  #onData(chunk) {
+  private onData(chunk: Buffer): void {
     this.buf += chunk.toString("utf8");
-    let idx;
+    let idx: number;
     while ((idx = this.buf.indexOf("\n")) !== -1) {
       const line = this.buf.slice(0, idx).replace(/\r$/, "");
       this.buf = this.buf.slice(idx + 1);
       if (!line) continue;
-      let msg;
+      let msg: JsonRpcMessage;
       try { msg = JSON.parse(line); } catch { continue; }
       if (msg && typeof msg.id !== "undefined") {
         const pending = this.pending.get(msg.id);
@@ -49,27 +65,27 @@ class JsonRpcStdioClient {
     }
   }
 
-  #write(payload) {
+  private write(payload: object): void {
     const json = JSON.stringify(payload);
-    this.proc.stdin.write(json + "\n", "utf8");
+    this.proc.stdin!.write(json + "\n", "utf8");
   }
 
-  request(method, params) {
+  request(method: string, params?: object): Promise<unknown> {
     const id = this.nextId++;
     const payload = { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) };
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.#write(payload);
+      this.write(payload);
     });
   }
 
-  notify(method, params) {
+  notify(method: string, params?: object): void {
     const payload = { jsonrpc: "2.0", method, ...(params ? { params } : {}) };
-    this.#write(payload);
+    this.write(payload);
   }
 }
 
-async function main() {
+async function main(): Promise<void> {
   const TIMEOUT = 10_000;
 
   const __filename = fileURLToPath(import.meta.url);
@@ -79,8 +95,8 @@ async function main() {
 
   if (!fs.existsSync(serverEntry)) {
     console.log(`[${now()}] [client-test] server dist missing, building...`);
-    const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-    const build = spawnSync(npmCmd, ["run", "build"], {
+    const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+    const build = spawnSync(pnpmCmd, ["run", "build"], {
       cwd: path.join(pocMcpDir, "local-server"),
       stdio: "inherit",
     });
@@ -104,7 +120,7 @@ async function main() {
     stdio: ["pipe", "pipe", "inherit"],
     env: { ...process.env, MCP_DEBUG: "1", NODE_OPTIONS: "--trace-uncaught" },
   });
-  const spawned = new Promise((resolve, reject) => {
+  const spawned = new Promise<void>((resolve, reject) => {
     proc.once("spawn", resolve);
     proc.once("error", reject);
   });
@@ -117,23 +133,20 @@ async function main() {
   proc.on("close", (code, signal) => {
     console.error(`[${now()}] [client-test] server closed (code=${code}, signal=${signal})`);
   });
-  proc.stdin.on("error", (err) => {
+  proc.stdin!.on("error", (err) => {
     console.error(
       `[${now()}] [client-test] stdin error:`,
       err?.message ?? err,
       `(exitCode=${proc.exitCode ?? "null"})`
     );
   });
-  if (proc.stderr) {
-    proc.stderr.setEncoding("utf8");
-    proc.stderr.on("data", (d) => process.stderr.write(`[server-stderr] ${d}`));
-  }
 
   const client = new JsonRpcStdioClient(proc);
 
   try {
     await withTimeout(spawned, TIMEOUT, "spawn");
     await new Promise((resolve) => setTimeout(resolve, 100));
+
     const initResult = await withTimeout(
       client.request("initialize", {
         protocolVersion: "2024-11-05",
@@ -147,7 +160,7 @@ async function main() {
 
     client.notify("notifications/initialized");
 
-    const toolsList = await withTimeout(client.request("tools/list"), TIMEOUT, "tools/list");
+    const toolsList = await withTimeout(client.request("tools/list"), TIMEOUT, "tools/list") as { tools?: { name: string }[] };
     console.log(`[${now()}] [client-test] tools/list:`, JSON.stringify(toolsList, null, 2));
 
     const names = (toolsList?.tools || []).map((t) => t.name);
@@ -170,13 +183,14 @@ async function main() {
       return;
     }
 
-    console.log(`[${now()}] [client-test] SUCCESS ✅ (pong validated)`);
+    console.log(`[${now()}] [client-test] SUCCESS (pong validated)`);
     process.exitCode = 0;
-  } catch (e) {
-    console.error(`[${now()}] [client-test] ERROR:`, e?.message ?? e);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[${now()}] [client-test] ERROR:`, msg);
     process.exitCode = 1;
   } finally {
-    try { proc.stdin.end(); } catch {}
+    try { proc.stdin!.end(); } catch {}
     setTimeout(() => { try { proc.kill("SIGTERM"); } catch {} }, 500);
     setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} }, 2000);
   }

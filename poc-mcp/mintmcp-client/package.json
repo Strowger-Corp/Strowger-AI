@@ -6,7 +6,8 @@
   "scripts": {
     "tools:list": "tsx src/tools-list.ts",
     "calendar:list": "tsx src/calendar-list.ts",
-    "events:list": "tsx src/events-list.ts"
+    "events:list": "tsx src/events-list.ts",
+    "mintmcp:demo": "tsx src/demo-runner.ts"
   },
   "engines": {
     "node": ">=24.13.0"

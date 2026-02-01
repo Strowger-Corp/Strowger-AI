@@ -4,91 +4,142 @@
 
 | Provider | Serveur MCP | Transport | OAuth |
 |---|---|---|---|
-| Google Calendar | `google-calendar-mcp` (npm) | stdio (local) | Google OAuth 2.0 (local) |
-| Outlook Calendar | MintMCP hosted | HTTP remote | Géré par MintMCP |
+| Google Calendar | `google-calendar-mcp` (npm) | HTTP (localhost:3000) | Google OAuth 2.0 (local) |
+| Outlook Calendar | MintMCP hosted | HTTP remote | Geree par MintMCP |
 
 ---
 
-## Google Calendar
+## Pour l'equipe (quickstart)
 
-### Prérequis
+> Le projet Google Cloud Console est deja configure. Vous n'avez **pas** besoin de creer un projet Google Cloud.
+> Demandez a l'admin de vous ajouter comme **test user** (voir section Admin ci-dessous).
 
-1. Un compte Google avec accès à Google Calendar
-2. Un projet Google Cloud avec l'API Calendar activée
+### Prerequis
 
-### Étape 1 : Créer les credentials OAuth
+- [Volta](https://volta.sh/) installe (`volta install pnpm@10.6.2`)
+- Node 24.13.0 (gere automatiquement par Volta)
 
-1. Aller sur [Google Cloud Console](https://console.cloud.google.com/)
-2. Créer un projet (ou en sélectionner un existant)
-3. Activer l'API **Google Calendar API** : APIs & Services → Library → chercher "Google Calendar API" → Enable
-4. Configurer l'écran de consentement OAuth :
-   - APIs & Services → OAuth consent screen
-   - Type : **External** (ou Internal si Google Workspace)
-   - Remplir le nom de l'app, email de contact
-   - Scopes : ajouter `calendar.readonly` et `calendar.events`
-   - Ajouter votre email comme test user
-5. Créer les credentials :
-   - APIs & Services → Credentials → Create Credentials → **OAuth client ID**
-   - Type : **Desktop app**
-   - Copier le **Client ID** et **Client Secret**
+### Etape 1 : Installer les dependances
 
-### Étape 2 : Configurer les variables d'environnement
+```bash
+cd poc-mcp/mintmcp-client
+pnpm install
+```
 
-Copier `.env.example` vers `.env` et remplir :
+### Etape 2 : Configurer les credentials
 
 ```bash
 cp .env.example .env
 ```
+
+Remplir `.env` avec les valeurs fournies par l'admin du projet :
 
 ```env
 GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=GOCSPX-xxxx
 ```
 
-### Étape 3 : Premier lancement (OAuth flow)
+> Les valeurs `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` sont **les memes pour toute l'equipe**. Demandez-les a l'admin du projet (ne pas les partager en public).
 
-Au premier lancement du serveur MCP, le browser s'ouvre automatiquement pour l'authentification Google. Accepter les permissions demandées.
+### Etape 3 : OAuth (une seule fois)
 
-Les tokens sont stockés localement :
-- **Linux/macOS** : `~/.config/google-calendar-mcp/tokens.json`
-- **Windows** : `%APPDATA%/google-calendar-mcp/tokens.json`
+Le serveur `google-calendar-mcp` a besoin d'un token OAuth pour acceder a **votre** calendrier Google personnel. Cette etape se fait une seule fois par poste.
 
-### Reset des tokens
-
-Si besoin de réauthentifier (changement de compte, expiration, etc.) :
-
-```bash
-# Linux/macOS
-rm -rf ~/.config/google-calendar-mcp/
-
-# Windows
-rmdir /s "%APPDATA%\google-calendar-mcp"
+**Windows (PowerShell) :**
+```powershell
+$env:GOOGLE_CLIENT_ID="<valeur du .env>"
+$env:GOOGLE_CLIENT_SECRET="<valeur du .env>"
+npx -y google-calendar-mcp
 ```
 
-Relancer le serveur MCP pour déclencher un nouveau flow OAuth.
+**Linux/macOS :**
+```bash
+source .env  # ou export GOOGLE_CLIENT_ID=... et GOOGLE_CLIENT_SECRET=...
+npx -y google-calendar-mcp
+```
+
+Le serveur demarre sur `http://localhost:3000`. Ensuite :
+
+1. Ouvrir `http://localhost:3000/mcp/auth/url` dans le navigateur
+2. Copier l'URL Google retournee dans le champ `"data"` et l'ouvrir dans le navigateur
+3. Se connecter avec **votre compte Google personnel**
+4. Si vous voyez "This app isn't verified", cliquer **Continue** (vous etes test user)
+5. Cocher **toutes les permissions** Calendar puis cliquer **Continuer**
+6. Le navigateur redirige vers `localhost:3000/auth/callback?code=...`
+7. Vous devez voir `{"success":true,"data":true}` => les tokens sont sauvegardes
+8. Revenir au terminal et faire `Ctrl+C` pour arreter le serveur
+
+> Les tokens sont sauvegardes dans `token.json` (dans le repertoire de travail). Ce fichier est gitignored.
+
+### Etape 4 : Tester
+
+```bash
+pnpm run tools:list       # Liste les endpoints disponibles (9 attendus)
+pnpm run calendar:list    # Liste vos calendriers Google
+pnpm run events:list      # Liste vos prochains evenements
+```
+
+### Resultat attendu
+
+- `tools:list` => 9 endpoints (auth/url, calendars, events, events/upcoming, etc.)
+- `calendar:list` => au moins 1 calendrier (votre calendrier principal)
+- `events:list` => liste d'events (ou vide si aucun event a venir)
+
+---
+
+## Pour l'admin (setup initial du projet Google Cloud)
+
+> Cette section ne concerne que la personne qui configure le projet Google Cloud Console pour la premiere fois. L'equipe n'a **pas** besoin de faire ces etapes.
+
+### Creer les credentials OAuth
+
+1. Aller sur [Google Cloud Console](https://console.cloud.google.com/)
+2. Creer un projet (ou en selectionner un existant)
+3. Activer l'API **Google Calendar API** : APIs & Services > Library > chercher "Google Calendar API" > Enable
+4. Configurer l'ecran de consentement OAuth :
+   - APIs & Services > OAuth consent screen
+   - Type : **External** (ou Internal si Google Workspace)
+   - Remplir le nom de l'app, email de contact
+   - Scopes : ajouter `calendar.readonly` et `calendar.events`
+5. Creer les credentials :
+   - APIs & Services > Credentials > Create Credentials > **OAuth client ID**
+   - Type : **Desktop app**
+   - Copier le **Client ID** et **Client Secret**
+6. Partager le Client ID et Client Secret avec l'equipe (de maniere securisee, pas dans le repo)
+
+### Ajouter un test user
+
+Tant que l'app est en mode **Testing** (pas publiee), chaque membre de l'equipe doit etre ajoute comme test user :
+
+1. Google Cloud Console > APIs & Services > OAuth consent screen
+2. Section **Test users** > Add users
+3. Ajouter l'adresse email Google de chaque membre
+4. Le membre peut maintenant faire le flow OAuth (etape 3 ci-dessus)
+
+> Si vous passez l'app en mode **Production**, tous les comptes Google peuvent s'authentifier sans etre test user. Pour un POC, le mode Testing suffit.
 
 ---
 
 ## Outlook Calendar (MintMCP hosted)
 
-### Comment ça marche
+### Comment ca marche
 
-MintMCP fournit un endpoint HTTP hébergé qui gère l'OAuth Microsoft centralement. Pas besoin de configurer Azure AD ni de gérer des tokens localement.
+MintMCP fournit un endpoint HTTP heberge qui gere l'OAuth Microsoft centralement. Pas besoin de configurer Azure AD ni de gerer des tokens localement.
 
 **Endpoint** : `https://outlook-calendar.mintmcp.com/mcp`
 
-### Prérequis
+### Prerequis
 
-Aucune configuration locale requise. L'authentification se fait via le gateway MintMCP lors de la première connexion.
+Aucune configuration locale requise. L'authentification se fait via le gateway MintMCP lors de la premiere connexion.
 
 ### Self-hosted (optionnel)
 
-Si vous préférez ne pas passer par MintMCP, vous pouvez configurer votre propre serveur Outlook via Microsoft Graph API. Dans ce cas, créer une app registration dans Azure AD :
+Si vous preferez ne pas passer par MintMCP, vous pouvez configurer votre propre serveur Outlook via Microsoft Graph API. Dans ce cas, creer une app registration dans Azure AD :
 
-1. [Azure Portal](https://portal.azure.com/) → App registrations → New registration
+1. [Azure Portal](https://portal.azure.com/) > App registrations > New registration
 2. Redirect URI : `http://localhost`
 3. API permissions : `Calendars.Read`, `Calendars.ReadWrite`
-4. Créer un client secret
+4. Creer un client secret
 
 Variables d'env (self-hosted uniquement) :
 ```env
@@ -103,34 +154,32 @@ MICROSOFT_TENANT_ID=xxxx
 
 Les fichiers de config IDE sont fournis dans le repo (sans secrets) :
 
-- **VS Code** : `.vscode/mcp.json` — les secrets sont demandés via un prompt au lancement
+- **VS Code** : `.vscode/mcp.json` — les secrets sont demandes via un prompt au lancement
 - **Cursor** : `.cursor/mcp.json` — les secrets viennent des variables d'environnement (fichier `.env`)
 
 ---
 
-## Vérification
+## Reset des tokens
 
-Après configuration, tester avec les scripts dans `poc-mcp/mintmcp-client/` :
+Si besoin de reauthentifier (changement de compte, expiration, etc.) :
 
 ```bash
-cd poc-mcp/mintmcp-client
-pnpm install
-pnpm run tools:list       # Liste les tools disponibles
-pnpm run calendar:list    # Liste les calendriers
-pnpm run events:list      # Liste les events (7 prochains jours)
+# Supprimer le token local
+rm token.json   # (dans poc-mcp/mintmcp-client/)
 ```
 
-### Résultat attendu
+Puis refaire l'etape 3 (OAuth).
 
-- `tools:list` → 12 tools Google Calendar (list-calendars, list-events, create-event, etc.)
-- `calendar:list` → au moins 1 calendrier
-- `events:list` → liste d'events (ou vide si aucun event)
+---
 
-### Erreurs courantes
+## Erreurs courantes
 
 | Erreur | Cause | Solution |
 |---|---|---|
-| `OAuth flow required` | Première utilisation | Lancer le serveur, le browser s'ouvre |
-| `Invalid client` | Mauvais Client ID/Secret | Vérifier `.env` |
-| `Redirect URI mismatch` | URI mal configurée | Ajouter `http://localhost` dans Google Cloud Console |
-| `Token expired` | Token non rafraîchi | Reset tokens (voir section ci-dessus) |
+| `EADDRINUSE: address already in use :::3000` | Un serveur tourne deja sur le port 3000 | `netstat -ano \| findstr :3000` puis `taskkill /PID <pid> /F` |
+| `No authentication found` | OAuth pas encore fait | Suivre l'etape 3 |
+| `Invalid client` | Mauvais Client ID/Secret | Verifier `.env` |
+| `This app isn't verified` | Mode Testing | Cliquer "Continue" (vous devez etre test user) |
+| `Access blocked: app not verified` | Pas ajoute comme test user | Demander a l'admin de vous ajouter |
+| `Token expired` | Token non rafraichi | Supprimer `token.json` et refaire OAuth |
+| `Redirect URI mismatch` | URI mal configuree | Verifier que le type de credential est "Desktop app" |

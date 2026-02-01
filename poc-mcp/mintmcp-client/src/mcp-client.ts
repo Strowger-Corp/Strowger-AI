@@ -5,92 +5,48 @@ import { config } from "dotenv";
 // Load .env from project root
 config({ path: resolve(import.meta.dirname!, "..", "..", "..", ".env") });
 
+const BASE_URL = process.env.MCP_SERVER_URL || "http://localhost:3000";
+
 function now(): string {
   return new Date().toISOString();
-}
-
-interface JsonRpcMessage {
-  jsonrpc: string;
-  id?: number;
-  result?: unknown;
-  error?: { message?: string; code?: number };
-}
-
-interface PendingRequest {
-  resolve: (value: unknown) => void;
-  reject: (reason: Error) => void;
-}
-
-export class McpStdioClient {
-  private proc: ChildProcess;
-  private nextId = 1;
-  private pending = new Map<number, PendingRequest>();
-  private buf = "";
-
-  constructor(proc: ChildProcess) {
-    this.proc = proc;
-    proc.stdout!.on("data", (chunk: Buffer) => this.onData(chunk));
-    proc.on("exit", (code, signal) => {
-      const msg = new Error(`Server exited (code=${code}, signal=${signal})`);
-      for (const { reject } of this.pending.values()) reject(msg);
-      this.pending.clear();
-    });
-  }
-
-  private onData(chunk: Buffer): void {
-    this.buf += chunk.toString("utf8");
-    let idx: number;
-    while ((idx = this.buf.indexOf("\n")) !== -1) {
-      const line = this.buf.slice(0, idx).replace(/\r$/, "");
-      this.buf = this.buf.slice(idx + 1);
-      if (!line) continue;
-      let msg: JsonRpcMessage;
-      try { msg = JSON.parse(line); } catch { continue; }
-      if (msg && typeof msg.id !== "undefined") {
-        const pending = this.pending.get(msg.id);
-        if (!pending) continue;
-        this.pending.delete(msg.id);
-        if (msg.error) pending.reject(new Error(msg.error.message || "JSON-RPC error"));
-        else pending.resolve(msg.result);
-      }
-    }
-  }
-
-  private write(payload: object): void {
-    this.proc.stdin!.write(JSON.stringify(payload) + "\n", "utf8");
-  }
-
-  request(method: string, params?: object): Promise<unknown> {
-    const id = this.nextId++;
-    const payload = { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) };
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.write(payload);
-    });
-  }
-
-  notify(method: string, params?: object): void {
-    this.write({ jsonrpc: "2.0", method, ...(params ? { params } : {}) });
-  }
-
-  kill(): void {
-    try { this.proc.stdin!.end(); } catch {}
-    setTimeout(() => { try { this.proc.kill("SIGTERM"); } catch {} }, 500);
-    setTimeout(() => { try { this.proc.kill("SIGKILL"); } catch {} }, 2000);
-  }
 }
 
 export function log(label: string, ...args: unknown[]): void {
   console.log(`[${now()}] [${label}]`, ...args);
 }
 
-export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+export async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(`Timeout ${label} after ${ms}ms`)), ms);
     promise
       .then((v) => { clearTimeout(t); resolve(v); })
       .catch((e) => { clearTimeout(t); reject(e); });
   });
+}
+
+export async function mcpFetch<T = unknown>(endpoint: string, method: "GET" | "POST" = "GET", body?: object): Promise<T> {
+  const url = `${BASE_URL}${endpoint}`;
+  const opts: RequestInit = { method };
+  if (body) {
+    opts.headers = { "Content-Type": "application/json" };
+    opts.body = JSON.stringify(body);
+  }
+
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} ${res.statusText} — ${url}`);
+  }
+  const json = await res.json() as Record<string, unknown>;
+
+  // Handle { success, data } envelope or return raw response
+  if ("success" in json && json.success === false) {
+    const err = json.error as { message?: string } | undefined;
+    throw new Error(err?.message || `Request failed: ${endpoint}`);
+  }
+  if ("success" in json && "data" in json) {
+    return json.data as T;
+  }
+  return json as T;
 }
 
 export function spawnGoogleCalendarServer(): ChildProcess {
@@ -106,9 +62,9 @@ export function spawnGoogleCalendarServer(): ChildProcess {
     process.exit(1);
   }
 
-  const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
-  return spawn(npxCmd, ["-y", "google-calendar-mcp"], {
+  return spawn("npx", ["-y", "google-calendar-mcp"], {
     stdio: ["pipe", "pipe", "inherit"],
+    shell: true,
     env: {
       ...process.env,
       GOOGLE_CLIENT_ID: clientId,
@@ -117,18 +73,14 @@ export function spawnGoogleCalendarServer(): ChildProcess {
   });
 }
 
-export async function initializeClient(client: McpStdioClient): Promise<void> {
-  const TIMEOUT = 15_000;
-
-  const result = await withTimeout(
-    client.request("initialize", {
-      protocolVersion: "2024-11-05",
-      capabilities: {},
-      clientInfo: { name: "poc-mcp-mintmcp-client", version: "0.1.0" },
-    }),
-    TIMEOUT,
-    "initialize"
-  );
-  log("mcp", "initialized", JSON.stringify(result, null, 2));
-  client.notify("notifications/initialized");
+export async function waitForServer(timeoutMs = 30_000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`${BASE_URL}/health`);
+      if (res.ok) return;
+    } catch { /* server not ready yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`Server not ready after ${timeoutMs}ms`);
 }

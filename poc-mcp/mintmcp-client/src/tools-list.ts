@@ -1,8 +1,12 @@
-import { McpStdioClient, spawnGoogleCalendarServer, initializeClient, withTimeout, log } from "./mcp-client.js";
+import { spawnGoogleCalendarServer, waitForServer, mcpFetch, log } from "./mcp-client.js";
+
+interface McpTool {
+  name: string;
+  description?: string;
+}
 
 async function main(): Promise<void> {
   const proc = spawnGoogleCalendarServer();
-  const client = new McpStdioClient(proc);
 
   try {
     await new Promise<void>((resolve, reject) => {
@@ -11,18 +15,17 @@ async function main(): Promise<void> {
     });
     log("tools-list", `server spawned pid=${proc.pid}`);
 
-    await new Promise((r) => setTimeout(r, 200));
-    await initializeClient(client);
+    await waitForServer();
+    log("tools-list", "server is ready");
 
-    const result = await withTimeout(
-      client.request("tools/list"),
-      10_000,
-      "tools/list"
-    ) as { tools?: { name: string; description?: string }[] };
+    const info = await mcpFetch<{ endpoints?: { path: string; method: string; description: string }[] }>("/mcp/info");
+    const tools: McpTool[] = (info?.endpoints || []).map((ep) => ({
+      name: `${ep.method} ${ep.path}`,
+      description: ep.description,
+    }));
 
-    const tools = result?.tools || [];
-    log("tools-list", `found ${tools.length} tools:`);
-    console.log(JSON.stringify(tools.map((t) => t.name), null, 2));
+    log("tools-list", `found ${tools.length} endpoints:`);
+    console.log(JSON.stringify(tools, null, 2));
 
     process.exitCode = 0;
   } catch (e: unknown) {
@@ -30,7 +33,7 @@ async function main(): Promise<void> {
     console.error(`[error] ${msg}`);
     process.exitCode = 1;
   } finally {
-    client.kill();
+    try { proc.kill(); } catch {}
   }
 }
 

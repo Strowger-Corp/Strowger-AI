@@ -1,8 +1,7 @@
-import { McpStdioClient, spawnGoogleCalendarServer, initializeClient, withTimeout, log } from "./mcp-client.js";
+import { spawnGoogleCalendarServer, waitForServer, mcpFetch, log } from "./mcp-client.js";
 
 async function main(): Promise<void> {
   const proc = spawnGoogleCalendarServer();
-  const client = new McpStdioClient(proc);
 
   try {
     await new Promise<void>((resolve, reject) => {
@@ -11,29 +10,13 @@ async function main(): Promise<void> {
     });
     log("events-list", `server spawned pid=${proc.pid}`);
 
-    await new Promise((r) => setTimeout(r, 200));
-    await initializeClient(client);
+    await waitForServer();
+    log("events-list", "server is ready");
 
-    const now = new Date();
-    const weekLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-    const result = await withTimeout(
-      client.request("tools/call", {
-        name: "list-events",
-        arguments: {
-          timeMin: now.toISOString(),
-          timeMax: weekLater.toISOString(),
-          maxResults: 20,
-          singleEvents: true,
-          orderBy: "startTime",
-        },
-      }),
-      15_000,
-      "list-events"
-    );
+    const events = await mcpFetch("/mcp/events/upcoming?maxResults=20");
 
     log("events-list", "result:");
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(events, null, 2));
 
     process.exitCode = 0;
   } catch (e: unknown) {
@@ -41,7 +24,7 @@ async function main(): Promise<void> {
     console.error(`[error] ${msg}`);
     process.exitCode = 1;
   } finally {
-    client.kill();
+    try { proc.kill(); } catch {}
   }
 }
 

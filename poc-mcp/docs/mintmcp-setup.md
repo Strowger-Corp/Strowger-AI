@@ -118,6 +118,18 @@ Le serveur demarre sur `http://localhost:3000`. Ensuite :
 
 #### Etape 4 : Tester
 
+**Option A — Demo runner (recommande)** :
+
+```bash
+pnpm run mintmcp:demo
+```
+
+Cette commande execute les 3 appels d'un coup et genere un log dans `poc-mcp/artifacts/mintmcp-demo.log`.
+
+Resultat attendu : `Demo complete — 3/3 steps passed`
+
+**Option B — Scripts individuels** :
+
 ```bash
 pnpm run tools:list       # Liste les endpoints disponibles (9 attendus)
 pnpm run calendar:list    # Liste vos calendriers Google

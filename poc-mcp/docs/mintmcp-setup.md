@@ -54,6 +54,25 @@ Microsoft Graph API (OAuth geree par MintMCP)
 
 ## Pour l'equipe — 2 cas de test
 
+> **Chaque membre accede a son propre calendrier.** Les credentials Google sont partages (meme projet Cloud), mais les tokens OAuth sont personnels. Pour Outlook, aucune config — tout se fait via le popup Microsoft dans l'IDE.
+
+### Scenario type
+
+**Rania veut tester Google Calendar (terminal)** :
+1. Clone le repo
+2. Demande a l'admin de l'ajouter comme test user + recoit les credentials
+3. Installe Volta + pnpm (2 commandes)
+4. `pnpm install` → `.env` → OAuth via navigateur (une seule fois)
+5. `pnpm run mintmcp:demo` → **3/3 passed** → elle voit ses calendriers et ses evenements
+
+**Rania veut tester Outlook Calendar (IDE)** :
+1. Ouvre le projet dans VS Code
+2. Le serveur MCP `outlook-calendar` est detecte automatiquement
+3. Click "Start Server" → popup Microsoft → se connecte avec son compte
+4. Dans Copilot Chat : "liste mes evenements Outlook" → resultat affiche
+
+---
+
 ### Cas 1 : Google Calendar via terminal (sans IDE)
 
 > Fonctionne sur n'importe quel poste avec Node.js. Pas besoin de VS Code, Cursor ou autre IDE.

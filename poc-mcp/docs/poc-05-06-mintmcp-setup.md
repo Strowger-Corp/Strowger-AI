@@ -17,8 +17,8 @@ Valider l'integration de serveurs MCP externes (calendriers) dans notre stack, e
 | **Protocole MCP standard** | **Non** — API REST classique | **Oui** — JSON-RPC sur SSE |
 | **Scripts TypeScript** | 9 endpoints, calendriers, evenements | Non teste via script |
 | **VS Code (Copilot)** | Incompatible (pas un vrai serveur MCP) | 6 tools detectes |
-| **Cursor** | Incompatible | Compatible (meme config) |
-| **Windsurf** | Incompatible | Compatible (meme config) |
+| **Cursor** | Incompatible | Detecte mais OAuth echoue ("Invalid redirect URL") |
+| **Windsurf** | Incompatible | Fonctionnel (list_calendars + create_event valides) |
 | **Claude Code** | Incompatible | Incompatible (pas de support HTTP MCP) |
 
 ### Conclusions
@@ -372,8 +372,13 @@ Fichier : `.cursor/mcp.json`
 
 ### Windsurf
 
-Fichier : `.windsurf/mcp.json`
+**Important** : Windsurf ne lit pas `.windsurf/mcp.json` du projet. La config MCP est globale :
 
+```
+C:\Users\<user>\.codeium\windsurf\mcp_config.json
+```
+
+Contenu :
 ```json
 {
   "mcpServers": {
@@ -383,6 +388,8 @@ Fichier : `.windsurf/mcp.json`
   }
 }
 ```
+
+On peut aussi configurer via **Windsurf Settings → MCP Servers**.
 
 ### Claude Code
 

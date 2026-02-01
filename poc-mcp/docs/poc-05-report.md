@@ -46,8 +46,8 @@ On peut connecter des services externes (calendriers) a nos outils de dev via le
 | **Protocole MCP standard** | Non (API REST) | Oui (JSON-RPC sur SSE) |
 | **Scripts TypeScript** | Fonctionnel | Non teste |
 | **VS Code (Copilot)** | Incompatible | 6 tools detectes |
-| **Cursor** | Incompatible | Compatible |
-| **Windsurf** | Incompatible | Compatible |
+| **Cursor** | Incompatible | Detecte mais OAuth echoue ("Invalid redirect URL") |
+| **Windsurf** | Incompatible | Fonctionnel (list_calendars + create_event valides) |
 | **Claude Code** | Incompatible | Incompatible (stdio uniquement) |
 
 ---

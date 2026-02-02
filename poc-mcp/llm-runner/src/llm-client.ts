@@ -21,10 +21,10 @@ export interface LlmClient {
 // ── Mock provider ──────────────────────────────────────────────
 
 const MOCK_PATTERNS: { pattern: RegExp; toolName: string; args: Record<string, string> }[] = [
+  { pattern: /créer|create|ajouter|add.*event|nouveau/i, toolName: "events_create", args: { summary: "Test LLM Runner", start: "2026-02-03T10:00:00+01:00", end: "2026-02-03T11:00:00+01:00", calendarId: "hamzawi.zoutch@gmail.com" } },
+  { pattern: /supprimer|delete|remove|annuler/i, toolName: "events_delete", args: { eventId: "unknown", calendarId: "primary" } },
   { pattern: /calendrier|calendar|liste.*cal/i, toolName: "calendars", args: {} },
   { pattern: /événement|event|prochain|upcoming|agenda/i, toolName: "events_upcoming", args: {} },
-  { pattern: /créer|create|ajouter|add.*event/i, toolName: "events_create", args: { summary: "Test Event", start: "2026-02-03T10:00:00+01:00", end: "2026-02-03T11:00:00+01:00", calendarId: "primary" } },
-  { pattern: /supprimer|delete|remove/i, toolName: "events_delete", args: { eventId: "unknown", calendarId: "primary" } },
 ];
 
 function createMockClient(): LlmClient {

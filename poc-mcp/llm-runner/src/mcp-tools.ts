@@ -9,6 +9,7 @@ export interface McpEndpoint {
   path: string;
   method: string;
   description: string;
+  parameters?: { name: string; type: string; required?: boolean }[];
 }
 
 export interface ToolDefinition {
@@ -17,6 +18,7 @@ export interface ToolDefinition {
   endpoint: string;
   httpMethod: string;
   parameters: Record<string, unknown>;
+  bodyWrapper?: string;
 }
 
 const PARAM_HINTS: Record<string, Record<string, unknown>> = {
@@ -51,13 +53,19 @@ export async function fetchMcpTools(): Promise<ToolDefinition[]> {
   const data = ("data" in json ? json.data : json) as { endpoints?: McpEndpoint[] };
   const endpoints = data.endpoints || [];
 
-  return endpoints.map((ep) => ({
-    name: endpointToToolName(ep),
-    description: ep.description,
-    endpoint: ep.path,
-    httpMethod: ep.method,
-    parameters: PARAM_HINTS[`${ep.method} ${ep.path}`] || {},
-  }));
+  return endpoints.map((ep) => {
+    const wrapper = (ep.method === "POST" || ep.method === "PUT" || ep.method === "DELETE")
+      ? ep.parameters?.find((p) => p.type !== "string" && p.type !== "number")?.name
+      : undefined;
+    return {
+      name: endpointToToolName(ep),
+      description: ep.description,
+      endpoint: ep.path,
+      httpMethod: ep.method,
+      parameters: PARAM_HINTS[`${ep.method} ${ep.path}`] || {},
+      bodyWrapper: wrapper,
+    };
+  });
 }
 
 export async function callMcpTool(
@@ -73,7 +81,8 @@ export async function callMcpTool(
     if (params.toString()) url += `?${params}`;
   } else {
     opts.headers = { "Content-Type": "application/json" };
-    opts.body = JSON.stringify(args);
+    const body = tool.bodyWrapper ? { [tool.bodyWrapper]: args } : args;
+    opts.body = JSON.stringify(body);
   }
 
   const res = await fetch(url, opts);

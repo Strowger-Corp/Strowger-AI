@@ -1,0 +1,28 @@
+{
+  "name": "poc-mcp-llm-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "llm:run": "tsx src/runner.ts",
+    "llm:test": "tsx src/test-connection.ts"
+  },
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "volta": {
+    "node": "24.13.0",
+    "pnpm": "10.6.2"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "@huggingface/inference": "^4.13.11",
+    "dotenv": "^17.2.3",
+    "openai": "^4.70.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.1.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}

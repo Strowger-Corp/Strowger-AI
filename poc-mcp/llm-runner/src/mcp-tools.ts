@@ -68,6 +68,14 @@ export async function fetchMcpTools(): Promise<ToolDefinition[]> {
   });
 }
 
+function transformEventArgs(args: Record<string, string>): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...args };
+  // Google Calendar API expects start/end as { dateTime: "..." }
+  if (args.start) result.start = { dateTime: args.start };
+  if (args.end) result.end = { dateTime: args.end };
+  return result;
+}
+
 export async function callMcpTool(
   tool: ToolDefinition,
   args: Record<string, string>,
@@ -81,7 +89,11 @@ export async function callMcpTool(
     if (params.toString()) url += `?${params}`;
   } else {
     opts.headers = { "Content-Type": "application/json" };
-    const body = tool.bodyWrapper ? { [tool.bodyWrapper]: args } : args;
+    // Transform args for event creation (wrap dates)
+    const transformedArgs = tool.name.includes("events_create") || tool.name.includes("events_update")
+      ? transformEventArgs(args)
+      : args;
+    const body = tool.bodyWrapper ? { [tool.bodyWrapper]: transformedArgs } : { eventData: transformedArgs };
     opts.body = JSON.stringify(body);
   }
 

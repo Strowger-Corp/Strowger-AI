@@ -3,8 +3,8 @@ import { spawnGoogleCalendarServer, waitForServer, mcpFetch, log } from "./mcp-c
 interface CreateEventParams {
   summary: string;
   description?: string;
-  start: string; // ISO 8601 dateTime or date
-  end: string; // ISO 8601 dateTime or date
+  start: { dateTime: string }; // ISO 8601 dateTime
+  end: { dateTime: string }; // ISO 8601 dateTime
   calendarId?: string; // Optional, defaults to primary calendar
   location?: string;
 }
@@ -38,10 +38,10 @@ async function main(): Promise<void> {
     await waitForServer();
     log("event-create", "server is ready");
 
-    const eventData: CreateEventParams = {
+    const eventData = {
       summary,
-      start,
-      end,
+      start: { dateTime: start },
+      end: { dateTime: end },
       calendarId, // Always include calendarId (defaults to "primary")
       ...(description && { description }),
       ...(location && { location }),
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
 
     log("event-create", "creating event:", JSON.stringify(eventData, null, 2));
 
-    const result = await mcpFetch("/mcp/events/create", "POST", eventData);
+    const result = await mcpFetch("/mcp/events/create", "POST", { eventData });
 
     log("event-create", "event created successfully:");
     console.log(JSON.stringify(result, null, 2));

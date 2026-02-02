@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "google:auth": "npx dotenv-cli -e ../../.env -- npx -y google-calendar-mcp",
     "tools:list": "tsx src/tools-list.ts",
     "calendar:list": "tsx src/calendar-list.ts",
     "events:list": "tsx src/events-list.ts",

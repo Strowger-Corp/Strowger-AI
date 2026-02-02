@@ -1,0 +1,28 @@
+# Node
+node_modules/
+*.log
+.pnpm-store/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+tokens/
+token.json
+secrets/
+
+# POC artifacts
+poc-mcp/artifacts/
+
+# Build output
+dist/
+
+# Local docs (not for upstream)
+poc-mcp/docs/upstream-sync.md
+
+# IDE / tools
+.cursor/*cache*
+.vscode/*.log
+.claude/
+.DS_Store
+nul

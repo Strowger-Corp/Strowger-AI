@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "outlook-calendar": {
+      "type": "http",
+      "url": "https://outlook-calendar.mintmcp.com/mcp"
+    }
+  }
+}

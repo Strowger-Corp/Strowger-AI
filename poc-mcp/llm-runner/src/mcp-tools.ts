@@ -20,11 +20,11 @@ export interface ToolDefinition {
 }
 
 const PARAM_HINTS: Record<string, Record<string, unknown>> = {
-  "GET /mcp/calendars": {},
-  "GET /mcp/events/upcoming": {
+  "GET /calendars": {},
+  "GET /events/upcoming": {
     calendarId: { type: "string", description: "Calendar ID (email or 'primary')" },
   },
-  "POST /mcp/events/create": {
+  "POST /events/create": {
     summary: { type: "string", description: "Event title" },
     start: { type: "string", description: "Start datetime (ISO 8601)" },
     end: { type: "string", description: "End datetime (ISO 8601)" },
@@ -32,15 +32,14 @@ const PARAM_HINTS: Record<string, Record<string, unknown>> = {
     description: { type: "string", description: "Event description" },
     location: { type: "string", description: "Event location" },
   },
-  "DELETE /mcp/events/delete": {
+  "DELETE /events/delete": {
     eventId: { type: "string", description: "Event ID to delete" },
     calendarId: { type: "string", description: "Calendar ID" },
   },
 };
 
 function endpointToToolName(ep: McpEndpoint): string {
-  const parts = ep.path.replace("/mcp/", "").split("/");
-  return parts.join("_");
+  return ep.path.replace(/^\//, "").replace(/\//g, "_");
 }
 
 export async function fetchMcpTools(): Promise<ToolDefinition[]> {
@@ -65,7 +64,7 @@ export async function callMcpTool(
   tool: ToolDefinition,
   args: Record<string, string>,
 ): Promise<unknown> {
-  let url = `${MCP_BASE_URL}${tool.endpoint}`;
+  let url = `${MCP_BASE_URL}/mcp${tool.endpoint}`;
   const method = tool.httpMethod as "GET" | "POST" | "PUT" | "DELETE";
   const opts: RequestInit = { method };
 

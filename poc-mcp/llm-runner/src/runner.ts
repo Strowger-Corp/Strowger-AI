@@ -56,7 +56,7 @@ export async function run(instruction: string, provider?: string): Promise<void>
     return;
   }
 
-  console.log(`    → tool invoked: ${matchedTool.httpMethod} ${matchedTool.endpoint}`);
+  console.log(`    → tool invoked: ${matchedTool.httpMethod} /mcp${matchedTool.endpoint}`);
   const mcpResult = await callMcpTool(matchedTool, toolArgs);
   const resultCount = Array.isArray(mcpResult) ? mcpResult.length : 1;
   log(4, 5, `MCP result: ${resultCount} item(s)`);

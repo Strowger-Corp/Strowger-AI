@@ -74,3 +74,14 @@ cd ../local-client-test && pnpm install && pnpm run test:poc
 | POC-MCP-11 | LLM Runner | A faire |
 | POC-MCP-12 | LangGraph integration | A faire |
 | POC-MCP-13 | Evidence Pack + MR finale | A faire |
+
+---
+
+## Note d'intégration
+
+**Date:** 2026-02-03
+
+L'état des travaux POC-MCP (issues 05..11) a été intégré dans la branche `feat/poc-mcp`. Les changements ont été consolidés via une branche d'intégration et un squash-merge afin de fournir un historique lisible et une base propre pour les tests et la livraison. Une sauvegarde a été créée sous `backup/pre-clean-20260203T143222Z` avant nettoyage. La CI GitHub Actions a été ajoutée pour valider les builds TypeScript sur PRs et pushes vers `feat/poc-mcp`.
+
+Pour revenir en arrière, la sauvegarde est disponible et les commits d'intégration sont présents dans l'historique du dépôt.
+

@@ -24,14 +24,37 @@ export async function startMCPServer(): Promise<void> {
   const projectRoot = resolve(import.meta.dirname!, "..", "..", "..");
 
   serverProcess = spawn("npx", ["-y", "google-calendar-mcp"], {
-    stdio: "pipe",
-    shell: true,
+    stdio: ["pipe", "pipe", "pipe"],
     cwd: projectRoot,
     env: {
       ...process.env,
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     },
+  });
+
+  // Capture server output for debugging
+  let serverOutput = "";
+  let serverError = "";
+
+  serverProcess.stdout?.on("data", (data) => {
+    serverOutput += data.toString();
+    console.log(`[mcp-server] ${data.toString().trim()}`);
+  });
+
+  serverProcess.stderr?.on("data", (data) => {
+    serverError += data.toString();
+    console.error(`[mcp-server-error] ${data.toString().trim()}`);
+  });
+
+  serverProcess.on("error", (error) => {
+    console.error(`[mcp-server] Process error: ${error.message}`);
+  });
+
+  serverProcess.on("exit", (code, signal) => {
+    if (code !== null && code !== 0) {
+      console.error(`[mcp-server] Exited with code ${code}`);
+    }
   });
 
   // Wait for server to be ready
@@ -49,6 +72,14 @@ export async function startMCPServer(): Promise<void> {
       // Not ready yet
     }
     await new Promise(r => setTimeout(r, 500));
+  }
+
+  // Show captured errors if server failed to start
+  if (serverError) {
+    console.error("[mcp] Server stderr:", serverError);
+  }
+  if (serverOutput) {
+    console.log("[mcp] Server stdout:", serverOutput);
   }
 
   throw new Error("MCP server failed to start");
@@ -83,7 +114,7 @@ export async function callTool(toolName: string, params: Record<string, unknown>
 
   // Special handling for events endpoints
   if (path.includes("/events")) {
-    
+
     if (method === "GET" && params.calendarId) {
       // For GET: calendarId and other params as query string
       const queryParams = new URLSearchParams();
@@ -91,26 +122,41 @@ export async function callTool(toolName: string, params: Record<string, unknown>
       if (params.timeMin) queryParams.append("timeMin", params.timeMin as string);
       if (params.timeMax) queryParams.append("timeMax", params.timeMax as string);
       if (params.maxResults) queryParams.append("maxResults", String(params.maxResults));
-      
+
       url += `?${queryParams.toString()}`;
       console.log(`[mcp-tools] DEBUG - URL: ${url}`);
-      
+
     } else if (method === "DELETE" && params.eventId && params.calendarId) {
-      // For DELETE: eventId and calendarId as query params
-      const queryParams = new URLSearchParams();
-      queryParams.append("eventId", params.eventId as string);
-      queryParams.append("calendarId", params.calendarId as string);
-      
-      url += `?${queryParams.toString()}`;
+      // For DELETE: Body becomes 'parameters' in controller, so send deleteData directly
+      const body = {
+        deleteData: {
+          calendarId: params.calendarId,
+          eventId: params.eventId
+        }
+      };
+      options.body = JSON.stringify(body);
       console.log(`[mcp-tools] DEBUG - URL: ${url}`);
+      console.log(`[mcp-tools] DEBUG - Body:`, JSON.stringify(body, null, 2));
+
+    } else if (method === "PUT" && path.includes("/events/update")) {
+      // For PUT: Body becomes 'parameters' in controller, so send eventData directly
+      const body = {
+        eventData: params
+      };
+      options.body = JSON.stringify(body);
+      console.log(`[mcp-tools] DEBUG - URL: ${url}`);
+      console.log(`[mcp-tools] DEBUG - Body:`, JSON.stringify(body, null, 2));
     }
   }
-  
-  // For POST/PUT, send the body as-is
-  if (method === "POST" || method === "PUT") {
-    options.body = JSON.stringify(params);
+
+  // For POST (create event): Body becomes 'parameters' in controller, so send eventData directly
+  if (method === "POST" && path.includes("/events/create")) {
+    const body = {
+      eventData: params
+    };
+    options.body = JSON.stringify(body);
     console.log(`[mcp-tools] DEBUG - URL: ${url}`);
-    console.log(`[mcp-tools] DEBUG - Body:`, JSON.stringify(params, null, 2));
+    console.log(`[mcp-tools] DEBUG - Body:`, JSON.stringify(body, null, 2));
   }
 
   try {

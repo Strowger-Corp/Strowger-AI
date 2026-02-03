@@ -235,6 +235,9 @@ Important: Réponds UNIQUEMENT avec "TOOL_CALL: " suivi du nom de l'outil, rien 
     } else if (toolName.includes("DELETE__events_delete")) {
       console.log("[llm] Step 2: Parameter Extraction for event deletion...");
       params = await extractEventDeleteParamsWithLLM(hf, instruction);
+    } else if (toolName.includes("PUT__events_update")) {
+      console.log("[llm] Step 2: Parameter Extraction for event update...");
+      params = await extractEventUpdateParamsWithLLM(hf, instruction);
     }
 
     // Call the tool with extracted parameters
@@ -598,6 +601,206 @@ Réponds UNIQUEMENT avec le JSON, sans texte supplémentaire.`;
     eventId: matchingEvent.id,
     calendarId: calendarId
   };
+}
+
+// Extract event update parameters using LLM
+async function extractEventUpdateParamsWithLLM(
+  hf: HfInference,
+  instruction: string
+): Promise<Record<string, unknown>> {
+  // First, get available calendars
+  const calendarsResult = await callTool("GET:/calendars", {});
+
+  let calendarId = "";
+
+  if (calendarsResult.success) {
+    let calendars: any[] = [];
+
+    if (Array.isArray(calendarsResult.data)) {
+      calendars = calendarsResult.data;
+    } else if (calendarsResult.data && typeof calendarsResult.data === 'object') {
+      const dataObj = calendarsResult.data as any;
+      if (Array.isArray(dataObj.calendars)) {
+        calendars = dataObj.calendars;
+      } else if (Array.isArray(dataObj.items)) {
+        calendars = dataObj.items;
+      }
+    }
+
+    if (calendars.length > 0) {
+      const primaryCalendar = calendars.find((cal: any) =>
+        cal.accessRole === "owner" || cal.primary === true
+      ) || calendars[0];
+
+      if (primaryCalendar) {
+        calendarId = primaryCalendar.id;
+        console.log(`[llm] Selected calendar: ${primaryCalendar.summary || primaryCalendar.id}`);
+      }
+    }
+  }
+
+  if (!calendarId) {
+    throw new Error("Impossible de trouver un calendrier approprié");
+  }
+
+  // Extract event details from instruction
+  const searchPrompt = `Tu es un extracteur de paramètres pour la recherche d'événements de calendrier.
+
+Date actuelle: ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+
+Demande de l'utilisateur: "${instruction}"
+
+Extrait l'événement à modifier et réponds UNIQUEMENT en JSON valide:
+
+{
+  "summary": "titre de l'événement à modifier",
+  "date": "date au format YYYY-MM-DD"
+}
+
+Règles:
+- "demain" = ${new Date(Date.now() + 86400000).toISOString().split('T')[0]}
+- "aujourd'hui" = ${new Date().toISOString().split('T')[0]}
+- Les mois en français: janvier=01, février=02, mars=03, avril=04, mai=05, juin=06, juillet=07, août=08, septembre=09, octobre=10, novembre=11, décembre=12
+
+Réponds UNIQUEMENT avec le JSON, sans texte supplémentaire.`;
+
+  const searchResponse = await hf.chatCompletion({
+    model: "meta-llama/Llama-3.1-8B-Instruct",
+    messages: [
+      { role: "system", content: "Tu es un extracteur de paramètres. Réponds UNIQUEMENT en JSON valide." },
+      { role: "user", content: searchPrompt },
+    ],
+    max_tokens: 200,
+  });
+
+  const searchContent = searchResponse.choices[0].message.content || "{}";
+  let cleanJson = searchContent.trim();
+  cleanJson = cleanJson.replace(/```json\n?/g, '').replace(/```\n?/g, '');
+  cleanJson = cleanJson.replace(/^[^{]*({.*})[^}]*$/s, '$1');
+
+  let extracted: any;
+  try {
+    extracted = JSON.parse(cleanJson);
+  } catch (e) {
+    console.error(`[llm] Failed to parse JSON: ${cleanJson}`);
+    throw new Error("Impossible d'extraire les paramètres de l'événement");
+  }
+
+  // Search for the event
+  const startOfDay = new Date(extracted.date);
+  startOfDay.setHours(0, 0, 0, 0);
+  const endOfDay = new Date(extracted.date);
+  endOfDay.setHours(23, 59, 59, 999);
+
+  console.log(`[llm] Searching for event "${extracted.summary}" on ${extracted.date}...`);
+
+  const eventsResult = await callTool("GET:/events", {
+    calendarId: calendarId,
+    timeMin: startOfDay.toISOString(),
+    timeMax: endOfDay.toISOString(),
+    maxResults: 50
+  });
+
+  if (!eventsResult.success || !eventsResult.data) {
+    throw new Error("Impossible de récupérer les événements");
+  }
+
+  // Find matching event
+  let events: any[] = [];
+  const data = eventsResult.data as any;
+
+  if (Array.isArray(data)) {
+    events = data;
+  } else if (data.items && Array.isArray(data.items)) {
+    events = data.items;
+  } else if (data.data && Array.isArray(data.data)) {
+    events = data.data;
+  }
+
+  console.log(`[llm] Found ${events.length} events on that day`);
+
+  const matchingEvent = events.find((event: any) =>
+    event.summary?.toLowerCase().includes(extracted.summary.toLowerCase())
+  );
+
+  if (!matchingEvent) {
+    throw new Error(`Événement "${extracted.summary}" introuvable le ${extracted.date}`);
+  }
+
+  console.log(`[llm] Found event to update: ${matchingEvent.summary} (ID: ${matchingEvent.id})`);
+
+  // Now extract what needs to be updated
+  const updatePrompt = `Tu es un extracteur de modifications pour un événement de calendrier.
+
+Événement actuel:
+- Titre: ${matchingEvent.summary}
+- Début: ${matchingEvent.start?.dateTime || matchingEvent.start?.date}
+- Fin: ${matchingEvent.end?.dateTime || matchingEvent.end?.date}
+
+Demande de l'utilisateur: "${instruction}"
+
+Extrait les modifications demandées et réponds UNIQUEMENT en JSON valide:
+
+{
+  "newTime": "HH:MM si l'utilisateur veut changer l'heure (null sinon)",
+  "newSummary": "nouveau titre si l'utilisateur veut le changer (null sinon)"
+}
+
+Réponds UNIQUEMENT avec le JSON, sans texte supplémentaire.`;
+
+  const updateResponse = await hf.chatCompletion({
+    model: "meta-llama/Llama-3.1-8B-Instruct",
+    messages: [
+      { role: "system", content: "Tu es un extracteur de paramètres. Réponds UNIQUEMENT en JSON valide." },
+      { role: "user", content: updatePrompt },
+    ],
+    max_tokens: 200,
+  });
+
+  const updateContent = updateResponse.choices[0].message.content || "{}";
+  let cleanUpdateJson = updateContent.trim();
+  cleanUpdateJson = cleanUpdateJson.replace(/```json\n?/g, '').replace(/```\n?/g, '');
+  cleanUpdateJson = cleanUpdateJson.replace(/^[^{]*({.*})[^}]*$/s, '$1');
+
+  let modifications: any;
+  try {
+    modifications = JSON.parse(cleanUpdateJson);
+  } catch (e) {
+    console.error(`[llm] Failed to parse modifications JSON: ${cleanUpdateJson}`);
+    throw new Error("Impossible d'extraire les modifications demandées");
+  }
+
+  console.log(`[llm] Extracted modifications:`, modifications);
+
+  // Build updated event data
+  const updatedEvent: Record<string, unknown> = {
+    calendarId: calendarId,
+    eventId: matchingEvent.id,
+    summary: modifications.newSummary || matchingEvent.summary,
+  };
+
+  // Handle time update
+  if (modifications.newTime) {
+    const eventDate = new Date(matchingEvent.start?.dateTime || matchingEvent.start?.date);
+    const [hours, minutes] = modifications.newTime.split(':');
+    eventDate.setHours(parseInt(hours), parseInt(minutes), 0, 0);
+
+    const duration = matchingEvent.end && matchingEvent.start
+      ? new Date(matchingEvent.end.dateTime || matchingEvent.end.date).getTime() -
+        new Date(matchingEvent.start.dateTime || matchingEvent.start.date).getTime()
+      : 3600000; // Default 1 hour
+
+    const endDate = new Date(eventDate.getTime() + duration);
+
+    updatedEvent.start = { dateTime: eventDate.toISOString() };
+    updatedEvent.end = { dateTime: endDate.toISOString() };
+  } else {
+    // Keep original times
+    updatedEvent.start = matchingEvent.start;
+    updatedEvent.end = matchingEvent.end;
+  }
+
+  return updatedEvent;
 }
 
 // Fallback: appel direct à l'API Hugging Face

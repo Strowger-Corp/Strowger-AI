@@ -53,10 +53,55 @@ cd ../local-client-test && pnpm install && pnpm run test:poc
 ```
 
 ## Structure
-- local-server/
-- local-client-test/
-- mintmcp-client/
-- llm-runner/
-- langgraph/
-- docs/
-- artifacts/ (gitignored)
+- **local-server/** - Serveur MCP local (stdio)
+- **local-client-test/** - Client de test pour le serveur local
+- **mintmcp-client/** - Client MCP pour Google Calendar & Outlook
+- **llm-runner/** - Runner LLM intégrant les outils MCP
+- **langgraph/** - Flow LangGraph appelant les outils MCP
+- **docs/** - Documentation du projet
+- **artifacts/** - (gitignored)
+
+## 🔐 Authentification Google Calendar
+
+Le serveur MCP Google Calendar nécessite une authentification OAuth. Si vous rencontrez des erreurs d'authentification, consultez le guide complet :
+
+**📖 [Guide d'Authentification Google Calendar](docs/google-calendar-authentication.md)**
+
+### Démarrage Rapide OAuth
+
+```bash
+# 1. Tuer tout processus sur le port 3000
+pkill -f "google-calendar-mcp" || true
+
+# 2. Supprimer le token expiré
+rm token.json
+
+# 3. Lancer le serveur pour obtenir l'URL d'authentification
+npx -y google-calendar-mcp
+
+# 4. Ouvrir dans votre navigateur
+# http://localhost:3000/mcp/auth/url
+```
+
+## 📚 Documentation
+
+- [Guide LLM Runner (POC-MCP-11)](docs/guide-poc-mcp-11-llm-runner.md)
+- [Guide d'Authentification Google Calendar](docs/google-calendar-authentication.md)
+- [🔧 Guide: Corriger Suppression/Modification d'Événements](docs/fix-delete-update-events-guide.md)
+- [Sélection des Serveurs MCP](docs/server-selection-documentation.md)
+- [Sécurité](docs/security.md)
+- [Démo IDE](docs/ide-demo.md)
+
+## 🐛 Problèmes Connus
+
+### Suppression et Modification d'Événements
+
+Si vous rencontrez l'erreur `"Invalid delete data. Calendar ID and event ID are required"` lors de la suppression ou modification d'événements, consultez le guide de correction :
+
+**📖 [Guide de Correction DELETE/UPDATE](docs/fix-delete-update-events-guide.md)**
+
+Ce guide vous explique comment :
+1. Diagnostiquer l'API du serveur MCP
+2. Corriger le format des paramètres
+3. Tester les corrections
+4. Valider que tout fonctionne

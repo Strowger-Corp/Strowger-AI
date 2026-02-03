@@ -17,7 +17,15 @@ secrets/
 
 # POC artifacts
 poc-mcp/artifacts/
+*.log
+poc-mcp/mintmcp-client/logs/
+*.log
 
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
 # Build output
 dist/
 

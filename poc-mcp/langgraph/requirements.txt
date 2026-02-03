@@ -1,0 +1,20 @@
+# LangGraph et LangChain
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-openai>=0.3.0        # Pour OpenAI
+langchain-google-genai>=2.0.0  # Pour Gemini
+
+# Clients LLM
+openai>=1.0.0                  # OpenAI GPT-4
+google-generativeai>=0.8.0     # Google Gemini
+huggingface-hub>=0.26.0        # Hugging Face
+
+# Client HTTP pour MCP
+httpx>=0.27.0
+requests>=2.31.0
+
+# Utilitaires
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+pydantic-settings>=2.0.0

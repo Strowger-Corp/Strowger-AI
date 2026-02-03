@@ -53,35 +53,55 @@ cd ../local-client-test && pnpm install && pnpm run test:poc
 ```
 
 ## Structure
-- `local-server/` — Serveur MCP stdio (health_ping, get_time)
-- `local-client-test/` — Client JSON-RPC stdio
-- `mintmcp-client/` — Client HTTP pour Google Calendar + demo runner
-- `llm-runner/` — LLM Runner : LLM → MCP (POC-11)
-- `langgraph/` — LangGraph integration (POC-12)
-- `docs/` — Documentation par issue
-- `artifacts/` — Logs de demo (gitignored)
+- **local-server/** - Serveur MCP local (stdio)
+- **local-client-test/** - Client de test pour le serveur local
+- **mintmcp-client/** - Client MCP pour Google Calendar & Outlook
+- **llm-runner/** - Runner LLM intégrant les outils MCP
+- **langgraph/** - Flow LangGraph appelant les outils MCP
+- **docs/** - Documentation du projet
+- **artifacts/** - (gitignored)
 
-## Avancement des issues
+## 🔐 Authentification Google Calendar
 
-| Issue | Description | Statut |
-|---|---|---|
-| POC-MCP-05 | MintMCP Remote Setup (Google + Outlook) | Done |
-| POC-MCP-06 | Demo Runner + log artifact | Done |
-| POC-MCP-07 | VS Code Copilot Agent | Partiel (quota Copilot) |
-| POC-MCP-08 | Cursor Agent | Partiel (OAuth MintMCP) |
-| POC-MCP-09 | IDE Demo Playbook | Done |
-| POC-MCP-10 | Securite & hygiene | Done |
-| POC-MCP-11 | LLM Runner | A faire |
-| POC-MCP-12 | LangGraph integration | A faire |
-| POC-MCP-13 | Evidence Pack + MR finale | A faire |
+Le serveur MCP Google Calendar nécessite une authentification OAuth. Si vous rencontrez des erreurs d'authentification, consultez le guide complet :
 
----
+**📖 [Guide d'Authentification Google Calendar](docs/google-calendar-authentication.md)**
 
-## Note d'intégration
+### Démarrage Rapide OAuth
 
-**Date:** 2026-02-03
+```bash
+# 1. Tuer tout processus sur le port 3000
+pkill -f "google-calendar-mcp" || true
 
-L'état des travaux POC-MCP (issues 05..11) a été intégré dans la branche `feat/poc-mcp`. Les changements ont été consolidés via une branche d'intégration et un squash-merge afin de fournir un historique lisible et une base propre pour les tests et la livraison. Une sauvegarde a été créée sous `backup/pre-clean-20260203T143222Z` avant nettoyage. La CI GitHub Actions a été ajoutée pour valider les builds TypeScript sur PRs et pushes vers `feat/poc-mcp`.
+# 2. Supprimer le token expiré
+rm token.json
 
-Pour revenir en arrière, la sauvegarde est disponible et les commits d'intégration sont présents dans l'historique du dépôt.
+# 3. Lancer le serveur pour obtenir l'URL d'authentification
+npx -y google-calendar-mcp
 
+# 4. Ouvrir dans votre navigateur
+# http://localhost:3000/mcp/auth/url
+```
+
+## 📚 Documentation
+
+- [Guide LLM Runner (POC-MCP-11)](docs/guide-poc-mcp-11-llm-runner.md)
+- [Guide d'Authentification Google Calendar](docs/google-calendar-authentication.md)
+- [🔧 Guide: Corriger Suppression/Modification d'Événements](docs/fix-delete-update-events-guide.md)
+- [Sélection des Serveurs MCP](docs/server-selection-documentation.md)
+- [Sécurité](docs/security.md)
+- [Démo IDE](docs/ide-demo.md)
+
+## 🐛 Problèmes Connus
+
+### Suppression et Modification d'Événements
+
+Si vous rencontrez l'erreur `"Invalid delete data. Calendar ID and event ID are required"` lors de la suppression ou modification d'événements, consultez le guide de correction :
+
+**📖 [Guide de Correction DELETE/UPDATE](docs/fix-delete-update-events-guide.md)**
+
+Ce guide vous explique comment :
+1. Diagnostiquer l'API du serveur MCP
+2. Corriger le format des paramètres
+3. Tester les corrections
+4. Valider que tout fonctionne

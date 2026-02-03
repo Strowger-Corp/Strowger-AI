@@ -1,19 +1,24 @@
 import { spawnGoogleCalendarServer, waitForServer, mcpFetch, log } from "./mcp-client.js";
 
-interface CreateEventParams {
+interface DateTimeObject {
+  dateTime: string;
+  timeZone: string;
+}
+
+interface EventData {
+  calendarId: string;
   summary: string;
   description?: string;
-  start: { dateTime: string }; // ISO 8601 dateTime
-  end: { dateTime: string }; // ISO 8601 dateTime
-  calendarId?: string; // Optional, defaults to primary calendar
   location?: string;
+  start: DateTimeObject;
+  end: DateTimeObject;
 }
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  
+
   if (args.length < 3) {
-    console.error("Usage: tsx event-create.ts <summary> <start> <end> [description] [location] [calendarId]");
+    console.error("Usage: tsx event-create.ts <summary> <start> <end> [description] [location] [calendarId] [timeZone]");
     console.error("Example: tsx event-create.ts 'Meeting' '2026-02-02T14:00:00+01:00' '2026-02-02T15:00:00+01:00' 'Team meeting' 'Office'");
     process.exit(1);
   }
@@ -23,8 +28,8 @@ async function main(): Promise<void> {
   const end = args[2];
   const description = args[3] || undefined;
   const location = args[4] || undefined;
-  // Use the actual calendar ID (email) instead of "primary"
-  const calendarId = args[5] || "amdounii.hamza@gmail.com";
+  const calendarId = args[5] || "rania.amri.pro@gmail.com";
+  const timeZone = args[6] || "Africa/Tunis";
 
   const proc = spawnGoogleCalendarServer();
 
@@ -38,17 +43,19 @@ async function main(): Promise<void> {
     await waitForServer();
     log("event-create", "server is ready");
 
-    const eventData = {
+    // Build event data with proper Google Calendar API format
+    const eventData: EventData = {
+      calendarId,
       summary,
-      start: { dateTime: start },
-      end: { dateTime: end },
-      calendarId, // Always include calendarId (defaults to "primary")
+      start: { dateTime: start, timeZone },
+      end: { dateTime: end, timeZone },
       ...(description && { description }),
       ...(location && { location }),
     };
 
     log("event-create", "creating event:", JSON.stringify(eventData, null, 2));
 
+    // Wrap in eventData as expected by google-calendar-mcp API
     const result = await mcpFetch("/mcp/events/create", "POST", { eventData });
 
     log("event-create", "event created successfully:");

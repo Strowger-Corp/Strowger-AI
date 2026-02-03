@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
+import { writeFileSync, existsSync } from "node:fs";
 import { config } from "dotenv";
 
 // Load .env from project root
@@ -70,9 +71,25 @@ export function spawnGoogleCalendarServer(): ChildProcess {
     process.exit(1);
   }
 
+  // Project root where token.json is located
+  const projectRoot = resolve(import.meta.dirname!, "..", "..", "..");
+  const tokenPath = resolve(projectRoot, "token.json");
+
+  // Write token from env if GOOGLE_OAUTH_TOKEN is set and token.json doesn't exist
+  const tokenFromEnv = process.env.GOOGLE_OAUTH_TOKEN;
+  if (tokenFromEnv && !existsSync(tokenPath)) {
+    try {
+      writeFileSync(tokenPath, tokenFromEnv, "utf-8");
+      log("mcp-client", "token.json created from GOOGLE_OAUTH_TOKEN env variable");
+    } catch (err) {
+      console.error("[error] Failed to write token.json from env:", err);
+    }
+  }
+
   return spawn("npx", ["-y", "google-calendar-mcp"], {
-    stdio: ["pipe", "pipe", "inherit"],
+    stdio: "inherit",
     shell: true,
+    cwd: projectRoot,
     env: {
       ...process.env,
       GOOGLE_CLIENT_ID: clientId,

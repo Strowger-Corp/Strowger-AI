@@ -3,9 +3,10 @@ node_modules/
 *.log
 .pnpm-store/
 
-# Env / secrets
+# Env / secrets — NEVER COMMIT
 .env
 .env.*
+!.env.example
 tokens/
 token.json
 *.key
@@ -27,6 +28,9 @@ poc-mcp/mintmcp-client/logs/
 .cache/
 # Build output
 dist/
+
+# Local docs (not for upstream)
+poc-mcp/docs/upstream-sync.md
 
 # IDE / tools
 .cursor/*cache*

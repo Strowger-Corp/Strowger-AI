@@ -1,0 +1,32 @@
+{
+  "name": "poc-mcp-mintmcp-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "google:auth": "npx dotenv-cli -e ../../.env -- npx -y google-calendar-mcp",
+    "tools:list": "tsx src/tools-list.ts",
+    "calendar:list": "tsx src/calendar-list.ts",
+    "events:list": "tsx src/events-list.ts",
+    "event:create": "tsx src/event-create.ts",
+    "event:delete": "tsx src/event-delete.ts",
+    "mintmcp:demo": "tsx src/demo-runner.ts",
+    "test:outlook": "tsx src/test-outlook.ts"
+  },
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "volta": {
+    "node": "24.13.0",
+    "pnpm": "10.6.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.3",
+    "dotenv": "^17.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^25.1.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}

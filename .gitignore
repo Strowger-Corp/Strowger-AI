@@ -3,10 +3,16 @@ node_modules/
 *.log
 .pnpm-store/
 
-# Env / secrets
+# Env / secrets — NEVER COMMIT
 .env
 .env.*
+!.env.example
 tokens/
+token.json
+*.key
+*.pem
+credentials.json
+client_secret*.json
 secrets/
 
 # POC artifacts
@@ -14,6 +20,9 @@ poc-mcp/artifacts/
 
 # Build output
 dist/
+
+# Local docs (not for upstream)
+poc-mcp/docs/upstream-sync.md
 
 # IDE / tools
 .cursor/*cache*

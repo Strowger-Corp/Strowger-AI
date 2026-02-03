@@ -1,0 +1,27 @@
+{
+  "name": "poc-mcp-llm-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "llm:run": "tsx src/index.ts",
+    "llm:repl": "tsx src/index.ts --interactive"
+  },
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "volta": {
+    "node": "24.13.0",
+    "pnpm": "10.6.2"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "openai": "^4.86.0",
+    "@anthropic-ai/sdk": "^0.39.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.1.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}

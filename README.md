@@ -1,5 +1,51 @@
 # Strowger-AI
 
+## DEV: local mock public-api (for DOC Issue #1)
+
+Use this local stub while NestJS public-api is not ready.
+
+### 1) Start mock public-api
+
+```bash
+source .venv/bin/activate && python tools/mock_public_api.py
+```
+
+The stub listens on `http://127.0.0.1:3001` and exposes `POST /doc/topics`.
+
+### 2) Start Strowger-AI against the stub
+
+```bash
+source .venv/bin/activate
+export PUBLIC_API_BASE_URL=http://127.0.0.1:3001
+python main.py
+```
+
+### 3) Curl examples
+
+`POST /api/v1/documents/topics`
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/documents/topics \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text":"This document discusses budget, invoice, payment and compliance requirements.",
+    "topK":5,
+    "language":"en",
+    "mode":"fast",
+    "documentId":"doc-001"
+  }'
+```
+
+`POST /api/v1/process` (routes to `doc_topics` for doc/topic keywords)
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/process \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message":"Analyse ce document et donne les topics importants",
+    "context":{"topK":5,"language":"fr","mode":"fast","documentId":"doc-002"}
+  }'
+```
 
 
 ## Getting started

@@ -22,6 +22,11 @@ def load_config() -> Dict[str, Any]:
             "name": "strowger-mcp-server",
             "tools": []
         },
+        "public_api": {
+            "base_url": os.getenv("PUBLIC_API_BASE_URL", "http://localhost:3001"),
+            "api_key": os.getenv("PUBLIC_API_KEY"),
+            "timeout_s": float(os.getenv("PUBLIC_API_TIMEOUT_S", "8"))
+        },
         "websocket": {
             "host": os.getenv("WS_HOST", "0.0.0.0"),
             "port": int(os.getenv("WS_PORT", "8000")),

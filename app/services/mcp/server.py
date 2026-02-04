@@ -1,0 +1,70 @@
+import asyncio
+from typing import Dict, Any, List
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import Tool, TextContent
+from .tools import ToolRegistry
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+class MCPServer:
+    """
+    MCP Server for creating custom MCP tools.
+    
+    TODO: Implement your custom MCP server:
+    - Register custom tools
+    - Handle tool execution
+    - Define tool schemas
+    """
+    def __init__(self, config: Dict[str, Any] = None):
+        self.config = config or {}
+        self.server = Server("strowger-mcp-server")
+        self.tool_registry = ToolRegistry()
+        self._setup_handlers()
+    
+    def _setup_handlers(self):
+        """Setup MCP server handlers."""
+        @self.server.list_tools()
+        async def list_tools() -> List[Tool]:
+            """List all registered tools."""
+            tools = []
+            for tool_name, tool_info in self.tool_registry.get_all_tools().items():
+                tools.append(Tool(
+                    name=tool_name,
+                    description=tool_info.get("description", ""),
+                    inputSchema=tool_info.get("input_schema", {})
+                ))
+            return tools
+        
+        @self.server.call_tool()
+        async def call_tool(name: str, arguments: Dict[str, Any]) -> List[TextContent]:
+            """Execute a tool."""
+            try:
+                result = await self.tool_registry.execute_tool(name, arguments)
+                return [TextContent(type="text", text=str(result))]
+            except Exception as e:
+                logger.error(f"Tool execution error for {name}: {e}")
+                return [TextContent(type="text", text=f"Error: {str(e)}")]
+    
+    def register_tool(self, name: str, description: str, handler: callable, input_schema: Dict[str, Any] = None):
+        """
+        Register a custom tool.
+        
+        TODO: Add tool validation, schema validation
+        """
+        self.tool_registry.register(name, description, handler, input_schema)
+        logger.info(f"Registered custom tool: {name}")
+    
+    async def run(self):
+        """Run the MCP server."""
+        async with stdio_server() as (read_stream, write_stream):
+            await self.server.run(
+                read_stream,
+                write_stream,
+                self.server.create_initialization_options()
+            )
+    
+    def start(self):
+        """Start the MCP server."""
+        asyncio.run(self.run())

@@ -1,0 +1,14 @@
+from typing import TypedDict, Annotated, Sequence, Dict, Any, List, Optional
+from langchain_core.messages import BaseMessage
+from langgraph.graph.message import add_messages
+
+class AgentState(TypedDict):
+    messages: Annotated[Sequence[BaseMessage], add_messages]
+    context: Dict[str, Any]
+    session_id: Optional[str]
+    processed_input: Optional[str]
+    needs_mcp_tools: bool
+    mcp_tools_needed: List[Dict[str, Any]]
+    ready_for_response: bool
+    error: Optional[str]
+    response: Optional[str]

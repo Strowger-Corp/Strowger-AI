@@ -20,6 +20,7 @@ class LLMConfig(BaseModel):
     gemini_api_key: str | None = Field(default=None)
     huggingface_api_key: str | None = Field(default=None)
     mcp_server_url: str = Field(default="http://localhost:3000")
+    calendar_timezone: str = Field(default="Africa/Tunis")
     
     # Modèles par défaut
     openai_model: str = Field(default="gpt-4o")
@@ -38,6 +39,7 @@ def get_llm_config() -> LLMConfig:
         gemini_api_key=os.getenv("GEMINI_API_KEY"),
         huggingface_api_key=os.getenv("HUGGINGFACE_API_KEY"),
         mcp_server_url=os.getenv("MCP_SERVER_URL", "http://localhost:3000"),
+        calendar_timezone=os.getenv("CALENDAR_TIMEZONE", "Africa/Tunis"),
     )
 
 

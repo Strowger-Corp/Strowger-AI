@@ -21,3 +21,15 @@ poc_mcp_local:
     - changes:
         - poc-mcp/**/*
         - .gitlab-ci.yml
+
+poc_mcp_langgraph_ping_smoke:
+  stage: test
+  image: python:3.12-alpine
+  script:
+    - python -V
+    - pip install --no-cache-dir -r poc-mcp/langgraph/requirements.txt
+    - python poc-mcp/langgraph/tests/ping_smoke.py
+  rules:
+    - changes:
+        - poc-mcp/langgraph/**/*
+        - .gitlab-ci.yml

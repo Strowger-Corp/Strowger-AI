@@ -163,7 +163,7 @@ class MCPClient:
         """Supprimer un événement"""
         try:
             response = requests.delete(
-                f"{self.base_url}/mcp/events",
+                f"{self.base_url}/mcp/events/delete",
                 json={
                     "deleteData": {
                         "calendarId": calendar_id,

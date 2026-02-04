@@ -3,8 +3,9 @@ Agent LLM intelligent pour gérer les événements Google Calendar
 """
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from llm.providers import LLMWrapper
 from llm.config import LLMConfig
 
@@ -18,10 +19,20 @@ class CalendarLLMAgent:
     def __init__(self, config: LLMConfig):
         self.llm = LLMWrapper(config)
         self.config = config
+        self.calendar_timezone_name = config.calendar_timezone or "UTC"
+        try:
+            self.calendar_timezone = ZoneInfo(self.calendar_timezone_name)
+        except ZoneInfoNotFoundError:
+            print(f"[WARN] Invalid CALENDAR_TIMEZONE '{self.calendar_timezone_name}', fallback to UTC")
+            self.calendar_timezone_name = "UTC"
+            self.calendar_timezone = timezone.utc
+
+    def _now_local(self) -> datetime:
+        return datetime.now(self.calendar_timezone)
     
     def _get_current_date_info(self) -> str:
         """Retourne les informations de date actuelles pour les prompts"""
-        today = datetime.now()
+        today = self._now_local()
         tomorrow = today + timedelta(days=1)
         return f"""Date actuelle: {today.strftime('%Y-%m-%d')} ({today.strftime('%A %d %B %Y')})
 Date de demain: {tomorrow.strftime('%Y-%m-%d')} ({tomorrow.strftime('%A %d %B %Y')})"""
@@ -36,8 +47,8 @@ Date de demain: {tomorrow.strftime('%Y-%m-%d')} ({tomorrow.strftime('%A %d %B %Y
             {
                 "calendarId": "primary",
                 "summary": "Réunion d'équipe",
-                "start": {"dateTime": "2026-02-04T14:00:00+01:00", "timeZone": "Africa/Tunis"},
-                "end": {"dateTime": "2026-02-04T15:00:00+01:00", "timeZone": "Africa/Tunis"}
+                "start": {"dateTime": "2026-02-04T14:00:00+01:00", "timeZone": self.calendar_timezone_name},
+                "end": {"dateTime": "2026-02-04T15:00:00+01:00", "timeZone": self.calendar_timezone_name}
             }
         """
         date_info = self._get_current_date_info()
@@ -64,7 +75,7 @@ Extrais les informations suivantes d'une instruction en français:
 ✅ EXEMPLE CORRECT pour "demain à 14h":
 {{
   "summary": "Réunion d'équipe",
-  "startDate": "{(datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d')}",
+  "startDate": "{(self._now_local() + timedelta(days=1)).strftime('%Y-%m-%d')}",
   "startTime": "14:00",
   "endTime": "15:00"
 }}
@@ -123,8 +134,8 @@ Extrais:
 
 ✅ EXEMPLE CORRECT pour "demain":
 {{
-  "startDate": "{(datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d')}",
-  "endDate": "{(datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d')}",
+  "startDate": "{(self._now_local() + timedelta(days=1)).strftime('%Y-%m-%d')}",
+  "endDate": "{(self._now_local() + timedelta(days=1)).strftime('%Y-%m-%d')}",
   "maxResults": 10
 }}
 
@@ -140,6 +151,7 @@ Extrais:
         print(f"[DEBUG] LLM raw response for LIST: {response}")
 
         extracted = self._extract_json(response)
+        extracted["partOfDay"] = self._detect_part_of_day(instruction)
         print(f"[DEBUG] Extracted JSON: {extracted}")
 
         return self._format_list_params(extracted)
@@ -299,10 +311,10 @@ Sois concis et direct."""
             date_obj = datetime.strptime(start_date, "%Y-%m-%d")
             if date_obj.year < 2026:
                 print(f"[ERROR] Date invalide après parsing: {start_date}, correction forcée")
-                start_date = datetime.now().strftime("%Y-%m-%d")
+                start_date = self._now_local().strftime("%Y-%m-%d")
         except ValueError:
             print(f"[ERROR] Format de date invalide: {start_date}, utilisation de aujourd'hui")
-            start_date = datetime.now().strftime("%Y-%m-%d")
+            start_date = self._now_local().strftime("%Y-%m-%d")
 
         # Si pas d'heure de fin, ajouter 1h
         if not end_time:
@@ -310,19 +322,19 @@ Sois concis et direct."""
             end_hour = (start_hour + 1) % 24
             end_time = f"{end_hour:02d}:{start_min:02d}"
 
-        start_datetime = f"{start_date}T{start_time}:00+01:00"
-        end_datetime = f"{start_date}T{end_time}:00+01:00"
+        start_datetime = self._to_calendar_datetime(start_date, start_time)
+        end_datetime = self._to_calendar_datetime(start_date, end_time)
 
         params = {
             "calendarId": "primary",
             "summary": extracted.get("summary", "Événement sans titre"),
             "start": {
                 "dateTime": start_datetime,
-                "timeZone": "Africa/Tunis"
+                "timeZone": self.calendar_timezone_name
             },
             "end": {
                 "dateTime": end_datetime,
-                "timeZone": "Africa/Tunis"
+                "timeZone": self.calendar_timezone_name
             }
         }
 
@@ -337,6 +349,7 @@ Sois concis et direct."""
         """Format les paramètres de liste avec validation stricte"""
         start_date = self._parse_date(extracted.get("startDate", "aujourd'hui"))
         end_date = self._parse_date(extracted.get("endDate", start_date))
+        part_of_day = extracted.get("partOfDay")
 
         # Validation finale: vérifier que les dates sont en 2026
         for date_str, date_name in [(start_date, "startDate"), (end_date, "endDate")]:
@@ -345,21 +358,45 @@ Sois concis et direct."""
                 if date_obj.year < 2026:
                     print(f"[ERROR] {date_name} invalide après parsing: {date_str}, correction forcée")
                     if date_name == "startDate":
-                        start_date = datetime.now().strftime("%Y-%m-%d")
+                        start_date = self._now_local().strftime("%Y-%m-%d")
                     else:
-                        end_date = datetime.now().strftime("%Y-%m-%d")
+                        end_date = self._now_local().strftime("%Y-%m-%d")
             except ValueError:
                 print(f"[ERROR] Format de {date_name} invalide: {date_str}")
 
+        time_min_suffix = "00:00:00"
+        time_max_suffix = "23:59:59"
+        if part_of_day == "morning":
+            time_min_suffix = "06:00:00"
+            time_max_suffix = "11:59:59"
+        elif part_of_day == "afternoon":
+            time_min_suffix = "12:00:00"
+            time_max_suffix = "17:59:59"
+        elif part_of_day == "evening":
+            time_min_suffix = "18:00:00"
+            time_max_suffix = "23:59:59"
+
         params = {
             "calendarId": "primary",
-            "timeMin": f"{start_date}T00:00:00+01:00",
-            "timeMax": f"{end_date}T23:59:59+01:00",
+            "timeMin": self._to_calendar_datetime(start_date, time_min_suffix[:5], seconds=time_min_suffix[6:]),
+            "timeMax": self._to_calendar_datetime(end_date, time_max_suffix[:5], seconds=time_max_suffix[6:]),
             "maxResults": extracted.get("maxResults", 10)
         }
 
         print(f"[DEBUG] Final params for LIST: {params}")
         return params
+
+    def _detect_part_of_day(self, instruction: str) -> str:
+        """Detecte la plage horaire demandee dans l'instruction."""
+        text = instruction.lower()
+
+        if "apres-midi" in text or "après-midi" in text or "apres midi" in text or "après midi" in text:
+            return "afternoon"
+        if "matin" in text or "matinee" in text or "matinée" in text:
+            return "morning"
+        if "soir" in text or "soirée" in text or "soiree" in text:
+            return "evening"
+        return "all_day"
     
     def _format_delete_params(self, extracted: Dict[str, Any]) -> Dict[str, Any]:
         """Format les paramètres de suppression"""
@@ -381,31 +418,40 @@ Sois concis et direct."""
         if "newSummary" in extracted:
             params["summary"] = extracted["newSummary"]
 
-        if "newStartDate" in extracted or "newStartTime" in extracted:
+        has_new_start_date = "newStartDate" in extracted
+        has_new_start_time = "newStartTime" in extracted
+        has_new_end_time = "newEndTime" in extracted
+
+        # Si seule l'heure est fournie, la date sera alignée sur l'événement trouvé plus tard.
+        if has_new_start_time and not has_new_start_date:
+            params["newStartTimeOnly"] = extracted["newStartTime"]
+            if has_new_end_time:
+                params["newEndTimeOnly"] = extracted["newEndTime"]
+        elif has_new_start_date or has_new_start_time:
             date = self._parse_date(extracted.get("newStartDate", "aujourd'hui"))
             time = extracted.get("newStartTime", "09:00")
             params["start"] = {
-                "dateTime": f"{date}T{time}:00+01:00",
-                "timeZone": "Africa/Tunis"
+                "dateTime": self._to_calendar_datetime(date, time),
+                "timeZone": self.calendar_timezone_name
             }
 
             # Ajouter automatiquement l'heure de fin (+1h) si non fournie
-            if "newEndTime" not in extracted:
+            if not has_new_end_time:
                 start_hour, start_min = map(int, time.split(":"))
                 end_hour = (start_hour + 1) % 24
                 end_time = f"{end_hour:02d}:{start_min:02d}"
                 params["end"] = {
-                    "dateTime": f"{date}T{end_time}:00+01:00",
-                    "timeZone": "Africa/Tunis"
+                    "dateTime": self._to_calendar_datetime(date, end_time),
+                    "timeZone": self.calendar_timezone_name
                 }
                 print(f"[DEBUG] Auto-generated end time: {end_time}")
 
-        if "newEndTime" in extracted:
+        if has_new_end_time and has_new_start_date:
             date = self._parse_date(extracted.get("newStartDate", "aujourd'hui"))
             time = extracted["newEndTime"]
             params["end"] = {
-                "dateTime": f"{date}T{time}:00+01:00",
-                "timeZone": "Africa/Tunis"
+                "dateTime": self._to_calendar_datetime(date, time),
+                "timeZone": self.calendar_timezone_name
             }
 
         print(f"[DEBUG] Final params for UPDATE: {params}")
@@ -413,7 +459,7 @@ Sois concis et direct."""
     
     def _parse_date(self, date_str: str) -> str:
         """Parse une date en format YYYY-MM-DD avec validation stricte"""
-        today = datetime.now()
+        today = self._now_local().replace(tzinfo=None)
 
         if date_str == "aujourd'hui" or date_str == "today":
             return today.strftime("%Y-%m-%d")
@@ -442,3 +488,10 @@ Sois concis et direct."""
                 # Si le format est invalide, utiliser aujourd'hui
                 print(f"[WARN] Format de date invalide: {date_str}, utilisation de aujourd'hui")
                 return today.strftime("%Y-%m-%d")
+
+
+    def _to_calendar_datetime(self, date_str: str, time_str: str, seconds: str = "00") -> str:
+        """Construit un datetime ISO-8601 avec timezone configuree."""
+        naive_dt = datetime.strptime(f"{date_str}T{time_str}:{seconds}", "%Y-%m-%dT%H:%M:%S")
+        aware_dt = naive_dt.replace(tzinfo=self.calendar_timezone)
+        return aware_dt.isoformat(timespec="seconds")

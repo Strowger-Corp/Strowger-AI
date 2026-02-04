@@ -4,7 +4,6 @@ Clients LLM pour OpenAI, Gemini et Hugging Face
 from typing import Dict, Any, List
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
-import google.generativeai as genai  # Utilisation directe de Gemini
 from huggingface_hub import InferenceClient
 from llm.config import LLMConfig
 
@@ -23,9 +22,14 @@ class LLMProviders:
     
     @staticmethod
     def create_gemini_client(config: LLMConfig):
-        """Créer un client Gemini (utilisation directe de google.generativeai)"""
-        genai.configure(api_key=config.gemini_api_key)
-        return genai.GenerativeModel(config.gemini_model)
+        """Créer un client Gemini (google.genai SDK)."""
+        from google import genai
+
+        client = genai.Client(api_key=config.gemini_api_key)
+        return {
+            "client": client,
+            "model": config.gemini_model,
+        }
     
     @staticmethod
     def create_huggingface_client(config: LLMConfig) -> InferenceClient:
@@ -91,7 +95,7 @@ class LLMWrapper:
         return response.content
 
     async def _invoke_gemini(self, messages: List[Dict[str, str]]) -> str:
-        """Invoke pour Gemini (utilisation directe de google.generativeai)"""
+        """Invoke pour Gemini (google.genai)."""
         # Construire le prompt pour Gemini
         prompt = ""
 
@@ -106,9 +110,15 @@ class LLMWrapper:
             elif role == "assistant":
                 prompt += f"Assistant : {content}\n\n"
 
-        # Appel synchrone à Gemini (l'API n'est pas async)
-        response = self.client.generate_content(prompt)
-        return response.text
+        response = self.client["client"].models.generate_content(
+            model=self.client["model"],
+            contents=prompt,
+        )
+        text = getattr(response, "text", None)
+        if text:
+            return text
+        # Fallback robuste
+        return str(response)
 
     async def _invoke_huggingface(self, messages: List[Dict[str, str]]) -> str:
         """Invoke pour Hugging Face"""

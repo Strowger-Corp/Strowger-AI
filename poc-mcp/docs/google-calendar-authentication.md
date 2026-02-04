@@ -202,7 +202,7 @@ cat /home/poste1/MCP/strowger-ai/.env | grep GOOGLE
 Vous devez avoir :
 ```
 GOOGLE_CLIENT_ID=887250530550-m2l4avbs6kp3q41pt0g9a004mpt5olvc.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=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
+GOOGLE_CLIENT_SECRET=<YOUR_GOOGLE_CLIENT_SECRET>
 ```
 
 ### L'URL d'Authentification Ne Fonctionne Pas
@@ -274,3 +274,22 @@ chmod +x refresh-token.sh
 **Dernière mise à jour** : 2026-02-03
 **Auteur** : Claude Code
 **Version** : 1.0
+
+## Windows note - OAuth `client_id` missing
+
+If Google shows `Error 400: invalid_request` with `Missing required parameter: client_id`, the MCP process is running without exported Google env vars.
+
+`google-calendar-mcp` does not automatically load your local `.env` file.
+
+Use PowerShell before starting the server:
+
+```powershell
+$env:GOOGLE_CLIENT_ID="your_client_id"
+$env:GOOGLE_CLIENT_SECRET="your_client_secret"
+
+# optional checks
+$env:GOOGLE_CLIENT_ID.Length
+$env:GOOGLE_CLIENT_SECRET.Length
+
+npx -y google-calendar-mcp
+```

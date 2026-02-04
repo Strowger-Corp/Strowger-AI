@@ -1,5 +1,7 @@
 # POC-MCP — Regles de securite
 
+> NEVER COMMIT TOKENS: `token.json`, `.env`, API keys, OAuth refresh/access tokens must stay local and untracked.
+
 ## 1. Ou sont stockes les tokens
 
 ### Google Calendar

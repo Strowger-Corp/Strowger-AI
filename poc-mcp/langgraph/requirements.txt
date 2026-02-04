@@ -2,12 +2,13 @@
 langgraph>=0.2.0
 langchain>=0.3.0
 langchain-core>=0.3.0
+langchain-mcp-adapters>=0.1.0
 langchain-openai>=0.3.0        # Pour OpenAI
 langchain-google-genai>=2.0.0  # Pour Gemini
 
 # Clients LLM
 openai>=1.0.0                  # OpenAI GPT-4
-google-generativeai>=0.8.0     # Google Gemini
+google-genai>=0.7.0            # Google Gemini
 huggingface-hub>=0.26.0        # Hugging Face
 
 # Client HTTP pour MCP

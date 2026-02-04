@@ -3,30 +3,30 @@ State enrichi pour les workflows avec LLM
 """
 from typing import TypedDict, Optional, Dict, Any, Literal
 
-OperationType = Literal["create", "list", "update", "delete"]
+OperationType = Literal["create", "list", "update", "delete", "ping"]
 
 
 class GraphState(TypedDict):
     """
-    State partagé pour les workflows LangGraph + LLM
+    State partage pour les workflows LangGraph + LLM
     """
     # Input utilisateur (en langage naturel)
     user_instruction: str
-    
-    # Type d'opération détecté
+
+    # Type d'operation detecte
     operation: Optional[OperationType]
-    
-    # Paramètres extraits par le LLM
+
+    # Parametres extraits par le LLM
     extracted_params: Optional[Dict[str, Any]]
-    
-    # Résultat brut de l'appel MCP
+
+    # Resultat brut de l'appel MCP
     mcp_result: Optional[Dict[str, Any]]
-    
-    # Réponse formatée pour l'utilisateur
+
+    # Reponse formatee pour l'utilisateur
     output: Optional[str]
-    
-    # Erreurs éventuelles
+
+    # Erreurs eventuelles
     error: Optional[str]
-    
+
     # Contexte optionnel (pour delete/update)
     events_context: Optional[str]

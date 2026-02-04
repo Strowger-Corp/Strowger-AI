@@ -105,3 +105,52 @@ Ce guide vous explique comment :
 2. Corriger le format des paramètres
 3. Tester les corrections
 4. Valider que tout fonctionne
+
+## How to run end-to-end
+
+1) Local MCP server + client smoke
+
+```bash
+./poc-mcp/run-poc.sh
+```
+
+Expected: local stdio server build + client test success (`pong` validated).
+
+2) MintMCP setup and remote calendar flow
+
+See `poc-mcp/docs/poc-05-06-mintmcp-setup.md`.
+
+3) LLM runner tool-calling
+
+```bash
+cd poc-mcp/llm-runner
+pnpm install
+pnpm run llm:run "Liste mes calendriers Google"
+```
+
+Expected: logs include selected MCP tool + final natural-language response.
+
+4) LangGraph node -> MCP tool (`ping`)
+
+```bash
+cd poc-mcp/langgraph
+python run_graph.py ping "test"
+```
+
+Expected: clear `OUTPUT` plus `MCP RESULT SUMMARY` with `tool=health_check` and `ok=true`.
+
+4b) Official MCP adapter demo (true MCP transport)
+
+```bash
+cd poc-mcp/langgraph
+python run_mcp_adapter_demo.py list-tools --url https://outlook-calendar.mintmcp.com/mcp
+```
+
+Expected: list of tools loaded through `langchain-mcp-adapters`.
+
+5) IDE evidence references
+
+- VS Code: `poc-mcp/docs/poc-07-evidence-vscode.md`
+- Cursor: `poc-mcp/docs/poc-08-evidence-cursor.md`
+- Windsurf: `poc-mcp/docs/poc-09-evidence-windsurf.md`
+- IDE playbook: `poc-mcp/docs/poc-09-ide-demo.md`

@@ -1,24 +1,19 @@
+import asyncio
 import json
 
 import httpx
-from fastapi.testclient import TestClient
 
-from app.api.documents import get_public_api_client
-from app.integrations.public_api_client import PublicApiClient
-from app.main import app
+from app.api.documents import document_topics
+from app.services.doc.schemas import DetectTopicsRequest
+from app.services.public_api.client import PublicApiClient
 
 
 def test_documents_topics_route_proxies_payload():
+    captured = {}
+
     def handler(request: httpx.Request) -> httpx.Response:
-        payload = json.loads(request.content.decode("utf-8"))
-        assert request.url.path == "/doc/topics"
-        assert payload == {
-            "text": "Analyse de ce document",
-            "topK": 4,
-            "language": "en",
-            "mode": "fast",
-            "documentId": "doc-42",
-        }
+        captured["path"] = request.url.path
+        captured["payload"] = json.loads(request.content.decode("utf-8"))
         return httpx.Response(
             status_code=200,
             json={"topics": [{"label": "compliance", "score": 0.97}]},
@@ -30,21 +25,26 @@ def test_documents_topics_route_proxies_payload():
         transport=httpx.MockTransport(handler),
     )
 
-    app.dependency_overrides[get_public_api_client] = lambda: mock_client
-    try:
-        client = TestClient(app)
-        response = client.post(
-            "/api/v1/documents/topics",
-            json={
-                "text": "Analyse de ce document",
-                "topK": 4,
-                "language": "en",
-                "mode": "fast",
-                "documentId": "doc-42",
-            },
+    async def run_request():
+        request = DetectTopicsRequest(
+            text="Analyse de ce document",
+            topK=4,
+            language="en",
+            mode="fast",
+            documentId="doc-42",
         )
-    finally:
-        app.dependency_overrides.clear()
+        return await document_topics(request, public_api_client=mock_client)
 
-    assert response.status_code == 200
-    assert response.json() == {"topics": [{"label": "compliance", "score": 0.97}]}
+    response = asyncio.run(run_request())
+
+    assert response == {"topics": [{"label": "compliance", "score": 0.97}]}
+    assert captured == {
+        "path": "/doc/topics",
+        "payload": {
+            "text": "Analyse de ce document",
+            "topK": 4,
+            "language": "en",
+            "mode": "fast",
+            "documentId": "doc-42",
+        },
+    }

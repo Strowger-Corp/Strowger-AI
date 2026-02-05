@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from app.integrations.public_api_client import PublicApiClient
+from app.services.public_api.client import PublicApiClient
 
 
 def test_detect_topics_success():

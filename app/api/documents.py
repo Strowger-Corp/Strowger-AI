@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 import httpx
 
-from app.domain.doc.schemas import DetectTopicsRequest
-from app.domain.doc.topics import detect_important_topics
-from app.integrations.public_api_client import PublicApiClient
+from app.services.doc.schemas import DetectTopicsRequest
+from app.services.doc.topics import detect_important_topics
+from app.services.public_api.client import PublicApiClient
 from config import load_config
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])

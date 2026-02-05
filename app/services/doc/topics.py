@@ -1,7 +1,7 @@
 from typing import Any, Dict
 
-from app.domain.doc.schemas import DetectTopicsRequest
-from app.integrations.public_api_client import PublicApiClient
+from app.services.doc.schemas import DetectTopicsRequest
+from app.services.public_api.client import PublicApiClient
 
 
 async def detect_important_topics(

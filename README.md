@@ -7,7 +7,7 @@ Use this local stub while NestJS public-api is not ready.
 ### 1) Start mock public-api
 
 ```bash
-source .venv/bin/activate && python tools/mock_public_api.py
+source .venv/bin/activate && python examples/mock_public_api.py
 ```
 
 The stub listens on `http://127.0.0.1:3001` and exposes `POST /doc/topics`.
@@ -36,14 +36,14 @@ curl -X POST http://127.0.0.1:8000/api/v1/documents/topics \
   }'
 ```
 
-`POST /api/v1/process` (routes to `doc_topics` for doc/topic keywords)
+`POST /api/v1/process` (deterministic route with `context.task="doc_topics"`)
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/process \
   -H "Content-Type: application/json" \
   -d '{
-    "message":"Analyse ce document et donne les topics importants",
-    "context":{"topK":5,"language":"fr","mode":"fast","documentId":"doc-002"}
+    "message":"ignored route text",
+    "context":{"task":"doc_topics","text":"Analyse ce document et donne les topics importants","topK":5,"language":"fr","mode":"fast","documentId":"doc-002"}
   }'
 ```
 

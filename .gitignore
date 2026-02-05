@@ -37,3 +37,4 @@ venv.bak/
 .DS_Store
 *.log
 tools/
+!examples/mock_public_api.py

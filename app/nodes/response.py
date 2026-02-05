@@ -22,7 +22,8 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
     # Get LLM config from app config (not request context)
     config = state.get("config") or load_config()
     llm_config = config.get("llm", {})
-    if not llm_config.get("api_key"):
+    provider = str(llm_config.get("provider", "openai")).lower()
+    if provider != "ollama" and not llm_config.get("api_key"):
         return {"error": "Missing LLM_API_KEY in configuration"}
 
     llm = get_llm(llm_config)

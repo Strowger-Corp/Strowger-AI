@@ -64,6 +64,8 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
     context = state.get("context", {})
 
     
+    context = state.get("context", {})
+
     if not messages:
         return {
             "messages": [AIMessage(content="No messages to process")],
@@ -79,6 +81,8 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
     if provider != "ollama" and not llm_config.get("api_key"):
         return {"error": "Missing LLM_API_KEY in configuration"}
 
+
+    llm_config = context.get("llm", {})
     llm = get_llm(llm_config)
 
     try:

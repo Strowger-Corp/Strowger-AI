@@ -88,6 +88,19 @@ def _preview_text(value: Any, limit: int = 1000) -> str:
     return text
 
 
+def _fix_mojibake(text: str) -> str:
+    """
+    Best-effort fix for common UTF-8 mojibake (e.g., 'Ã©' -> 'é').
+    If decoding fails, return original text unchanged.
+    """
+    if not text or "Ã" not in text:
+        return text
+    try:
+        return text.encode("latin1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 async def doc_topics_node(state: AgentState) -> Dict[str, Any]:
     """Detect document topics using configured LLM and persist result in state."""
     messages = state.get("messages", [])
@@ -180,8 +193,23 @@ async def doc_topics_node(state: AgentState) -> Dict[str, Any]:
         raw_payload = _extract_json_payload(raw_model_output)
         result = _normalize_payload(raw_payload, top_k=top_k, mode=str(mode), document_id=document_id)
         banned = {"analyse","document","topics","donne","important","importants","ce","le","et","les","sur"}
-        result["topics"] = [t for t in result["topics"] if t["label"].lower() not in banned]
-
+        cleaned_topics = []
+        for topic in result["topics"]:
+            label = topic.get("label")
+            score = topic.get("score")
+            if not isinstance(label, str) or not label.strip():
+                continue
+            if label.lower() in banned:
+                continue
+            try:
+                score_float = float(score)
+            except (TypeError, ValueError):
+                continue
+            label = _fix_mojibake(label.strip())
+            cleaned_topics.append({"label": label, "score": score_float})
+        result["topics"] = cleaned_topics[:top_k]
+        if not result["topics"]:
+            raise ValueError("No valid topics")
 
         response_text = json.dumps(result, ensure_ascii=False)
         return {

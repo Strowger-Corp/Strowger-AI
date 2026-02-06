@@ -2,7 +2,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.api.websocket import websocket_router
-from app.api.documents import router as documents_router
 from config import load_config
 from app.utils.logger import get_logger
 
@@ -27,7 +26,6 @@ def create_app() -> FastAPI:
     
     app.include_router(router)
     app.include_router(websocket_router)
-    app.include_router(documents_router)
     
     @app.get("/")
     async def root():

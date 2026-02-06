@@ -18,4 +18,3 @@ class AgentState(TypedDict):
     route_key: Optional[str]
     config: Dict[str, Any]
     mcp_client: Any
-    public_api_client: Any

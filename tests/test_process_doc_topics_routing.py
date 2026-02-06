@@ -14,6 +14,14 @@ class _FakeLLM:
         self._captured = captured
 
     async def ainvoke(self, messages):
+        # If this is the router prompt, return routing JSON.
+        if messages and "ROUTER" in messages[0].content:
+            return AIMessage(
+                content=json.dumps(
+                    {"route": "doc_topics", "tool": None, "confidence": 0.9}
+                )
+            )
+
         # Keep last user prompt for assertions about selected document text.
         self._captured["prompt"] = messages[-1].content
         return AIMessage(

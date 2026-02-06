@@ -79,6 +79,93 @@ def test_doc_topics_node_returns_valid_json_schema(monkeypatch):
     assert payload["topics"]
     assert payload["topics"][0]["label"] != "ignored"
 
+def test_doc_topics_node_rejects_invalid_topics_payload(monkeypatch):
+    captured = {}
+    fake_json = json.dumps(
+        {
+            "topics": "not-a-list",
+            "documentId": "doc-xyz",
+            "mode": "fast",
+        }
+    )
+    monkeypatch.setattr(llm_factory, "get_llm", lambda _: _FakeLLM(fake_json, captured))
+
+    state = {
+        "messages": [HumanMessage(content="ignored")],
+        "context": {"task": "doc_topics", "text": "budget invoice compliance regulation audit"},
+        "doc_topics_request": {},
+        "config": {"llm": {"provider": "ollama", "model": "llama3.1:8b", "base_url": "http://127.0.0.1:11434"}},
+    }
+
+    result = asyncio.run(doc_topics_node(state))
+
+    assert result.get("error") == "Document topic detection failed"
+
+
+def test_doc_topics_node_errors_on_empty_text():
+    state = {
+        "messages": [HumanMessage(content="")],
+        "context": {},
+        "doc_topics_request": {},
+        "config": {"llm": {"provider": "ollama", "model": "llama3.1:8b", "base_url": "http://127.0.0.1:11434"}},
+    }
+
+    result = asyncio.run(doc_topics_node(state))
+
+    assert result.get("error") == "Document topic detection requires non-empty text"
+
+
+def test_doc_topics_node_filters_missing_label(monkeypatch):
+    captured = {}
+    fake_json = json.dumps(
+        {
+            "topics": [
+                {"score": 0.5},
+                {"label": "football", "score": 0.8},
+            ],
+            "documentId": None,
+            "mode": "fast",
+        }
+    )
+    monkeypatch.setattr(llm_factory, "get_llm", lambda _: _FakeLLM(fake_json, captured))
+
+    state = {
+        "messages": [HumanMessage(content="ignored")],
+        "context": {"task": "doc_topics", "text": "football culture economy"},
+        "doc_topics_request": {},
+        "config": {"llm": {"provider": "ollama", "model": "llama3.1:8b", "base_url": "http://127.0.0.1:11434"}},
+    }
+
+    result = asyncio.run(doc_topics_node(state))
+
+    assert result.get("error") is None
+    payload = json.loads(result["response"])
+    assert all("label" in t for t in payload["topics"])
+
+
+def test_doc_topics_node_fixes_mojibake(monkeypatch):
+    captured = {}
+    fake_json = json.dumps(
+        {
+            "topics": [{"label": "sÃ©curitÃ© informatique", "score": 0.9}],
+            "documentId": None,
+            "mode": "fast",
+        }
+    )
+    monkeypatch.setattr(llm_factory, "get_llm", lambda _: _FakeLLM(fake_json, captured))
+
+    state = {
+        "messages": [HumanMessage(content="ignored")],
+        "context": {"task": "doc_topics", "text": "security audit"},
+        "doc_topics_request": {},
+        "config": {"llm": {"provider": "ollama", "model": "llama3.1:8b", "base_url": "http://127.0.0.1:11434"}},
+    }
+
+    result = asyncio.run(doc_topics_node(state))
+
+    payload = json.loads(result["response"])
+    assert payload["topics"][0]["label"] == "sécurité informatique"
+
 
 def test_doc_topics_node_prefers_context_text_without_task(monkeypatch):
     captured = {}

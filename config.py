@@ -1,11 +1,14 @@
 import os
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+load_dotenv()
 
 def load_config() -> Dict[str, Any]:
     return {
         "llm": {
-            "provider": os.getenv("LLM_PROVIDER", "openai"),
-            "model": os.getenv("LLM_MODEL", "gpt-4"),
+            "provider": os.getenv("LLM_PROVIDER", "google"),
+            "model": os.getenv("LLM_MODEL", "gemini-2.5-flash"),
             "temperature": float(os.getenv("LLM_TEMPERATURE", "0.7")),
             "api_key": os.getenv("LLM_API_KEY")
         },

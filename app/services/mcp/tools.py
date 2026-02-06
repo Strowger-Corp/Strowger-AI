@@ -66,3 +66,7 @@ def register_tool(name: str, description: str, handler: Callable, input_schema: 
 def get_tool(name: str) -> Optional[Dict[str, Any]]:
     """Get a tool by name."""
     return _tool_registry.get_tool(name)
+
+async def execute_tool(name: str, arguments: Dict[str, Any]) -> Any:
+    """Execute a registered tool by name."""
+    return await _tool_registry.execute_tool(name, arguments)

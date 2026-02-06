@@ -1,5 +1,6 @@
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import HumanMessage
+from app.services.mcp.web_search import setup_web_search
 from app.nodes import (
     process_input_node,
     mcp_tool_node,
@@ -10,7 +11,7 @@ from app.nodes import (
 from app.utils.logger import get_logger
 from app.utils.state import AgentState
 from app.services.mcp.client import MCPClient
-from app.services.mcp.server import MCPServer
+from app.services.mcp.server import MCPServer, set_mcp_server
 
 logger = get_logger(__name__)
 
@@ -21,7 +22,10 @@ class Orchestrator:
         self.config = config or {}
         self.mcp_client = MCPClient(self.config.get("mcp", {}))
         self.mcp_server = MCPServer(self.config.get("mcp_server", {}))
+        set_mcp_server(self.mcp_server)   # publish as the singleton for all nodes
         self.graph = self._build_graph()
+        setup_web_search()                # registers tools on the singleton MCPServer
+
     
     def _build_graph(self) -> StateGraph:
         """
@@ -78,13 +82,18 @@ class Orchestrator:
     async def process(self, input_data: dict) -> dict:
         """Process a message through the workflow"""
         try:
+            context = input_data.get("context", {})
+            if "llm" not in context:
+                context["llm"] = self.config.get("llm", {})
+
             initial_state = {
                 "messages": [HumanMessage(content=input_data.get("message", ""))],
-                "context": input_data.get("context", {}),
+                "context": context,
                 "session_id": input_data.get("session_id"),
                 "needs_mcp_tools": False,
                 "error": None
             }
+
             
             result = await self.graph.ainvoke(initial_state)
             return {
@@ -100,9 +109,13 @@ class Orchestrator:
     
     def stream(self, input_data: dict):
         """Stream processing"""
+        context = input_data.get("context", {})
+        if "llm" not in context:
+            context["llm"] = self.config.get("llm", {})
+
         initial_state = {
             "messages": [HumanMessage(content=input_data.get("message", ""))],
-            "context": input_data.get("context", {}),
+            "context": context,
             "session_id": input_data.get("session_id"),
             "needs_mcp_tools": False,
             "error": None

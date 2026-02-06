@@ -56,11 +56,14 @@ def _auto_detect_tools(content: str) -> List[Dict[str, Any]]:
     """
     tools = []
     
-    # Example patterns
+    # Detection patterns (English + French)
     common_patterns = {
-        "search": r"(search|find|lookup|query)\s+(?:for\s+)?(.+?)(?:\s|$)",
-        "fetch": r"(fetch|get|retrieve|download)\s+(.+?)(?:\s|$)",
-        "execute": r"(execute|run|call)\s+(.+?)(?:\s|$)"
+        "image_search": r"(imag\w*|photo\w*|picture\w*)\s+(?:(?:for|de|pour|of)\s+)?(.+?)(?:\s|$)",
+        "news_search":  r"(news|actualit\w*)\s+(?:(?:about|sur|de)\s+)?(.+?)(?:\s|$)",
+        "video_search": r"(vid(?:eo|éo)\w*|watch|regarder)\s+(?:(?:for|de|pour|of)\s+)?(.+?)(?:\s|$)",
+        "web_search":   r"(search|find|lookup|query|recherche\w*|cherche\w*|trouve\w*)\s+(?:(?:for|pour)\s+)?(.+?)(?:\s|$)",
+        "fetch":        r"(fetch|get|retrieve|download)\s+(.+?)(?:\s|$)",
+        "execute":      r"(execute|run|call)\s+(.+?)(?:\s|$)"
     }
     
     for tool_name, pattern in common_patterns.items():

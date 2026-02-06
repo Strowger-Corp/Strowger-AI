@@ -1,7 +1,6 @@
-"""Core recommender engine"""
+# app/core/recommender.py
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
-
 
 class PersonalHistoryRecommender:
     """History-based recommender with token-based and embedding-based scoring.
@@ -19,7 +18,7 @@ class PersonalHistoryRecommender:
         """
         self.history = [dict(item) for item in history]
         self.vector_store = vector_store
-        
+
         # If vector store provided, populate it with history
         if self.vector_store is not None:
             self.vector_store.add_items(self.history)
@@ -56,12 +55,12 @@ class PersonalHistoryRecommender:
         use_embeddings: bool = False,
     ) -> List[Dict[str, Any]]:
         """Get top-k recommendations.
-        
+
         Args:
             context: Query context
             top_k: Number of recommendations to return
             use_embeddings: If True, use vector store (if available). If False, use tokens.
-            
+
         Returns:
             List of recommendations with scores
         """
@@ -84,7 +83,7 @@ class PersonalHistoryRecommender:
                 # Keep embedding score for transparency
                 item["_embedding_score"] = round(embedding_score, 4)
             return results
-        
+
         # Fall back to token-based scoring
         scored = []
         for item in self.history:
@@ -131,4 +130,78 @@ class PersonalHistoryRecommender:
                 return True
         return False
 
-__all__ = ["PersonalHistoryRecommender"]
+# --- Personalization & Insights Helpers ---
+
+def prepare_unified_memory(user_history: List[Dict[str, Any]], user_notes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Merges history and notes into a single format for the recommender.
+    Includes embeddings if they exist.
+    """
+    unified = []
+
+    # 1. Process History
+    for item in user_history:
+        unified.append({
+            "id": item.get('id'),
+            "text": item.get('text'),
+            "type": "history",
+            "timestamp": item.get('timestamp'),
+            "tags": item.get('tags', []),
+            "feedback": item.get('feedback'),
+            "embedding": item.get('embedding') # Forward embedding if exists
+        })
+
+    # 2. Process Notes
+    for note in user_notes:
+        meta = note.get('metadata') or {}
+        unified.append({
+            "id": note.get('id'),
+            "text": note.get('content'),
+            "type": "note",
+            "timestamp": note.get('created_at'),
+            "tags": meta.get('tags', []),
+            "feedback": {},
+            "embedding": note.get('embedding') # Forward note embedding!
+        })
+
+    return unified
+
+def apply_preference_bias(results: List[Dict[str, Any]], preferences: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Adjusts recommendation scores based on extracted preferences.
+
+    Boosts score by 10% if result matches a preference.
+    """
+    if not preferences:
+        return results
+
+    # Create a map: { 'fitness': { 'workout_time': 'evening' } }
+    pref_map = {}
+    for p in preferences:
+        if p['category'] not in pref_map:
+            pref_map[p['category']] = {}
+        pref_map[p['category']][p['key']] = p['value']
+
+    for res in results:
+        text = res.get('text', '').lower()
+        tags = [str(t).lower() for t in res.get('tags', [])]
+
+        # Simple heuristic matching
+        # We check if the preference value exists in the text or tags
+        boost_applied = False
+
+        for category, keys in pref_map.items():
+            for key, value in keys.items():
+                # Convert value to string for comparison
+                val_str = str(value).lower()
+
+                if val_str in text or val_str in tags:
+                    res['_score'] = min(1.0, res['_score'] * 1.1)
+                    boost_applied = True
+
+        if boost_applied:
+            res['_score'] = round(res['_score'], 4)
+
+    return results
+
+__all__ = ["PersonalHistoryRecommender", "prepare_unified_memory", "apply_preference_bias"]

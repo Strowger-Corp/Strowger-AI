@@ -1,4 +1,3 @@
-"""Configuration and factory functions — moved from src/config.py."""
 import os
 from typing import Union
 
@@ -11,20 +10,20 @@ from app.services.embeddings import MockVectorStore, ChromaVectorStore
 def apply_preset_mode(preset: str = None) -> None:
     """
     Apply a preset mode configuration to all environment variables.
-    
+
     Args:
         preset: "mock" or "real". If None, reads from STROWGER_MODE_PRESET env var.
-    
+
     Examples:
         apply_preset_mode("mock")  # Fast development, everything mocked
         apply_preset_mode("real")  # Production, real APIs
     """
     if preset is None:
         preset = os.getenv("STROWGER_MODE_PRESET", "").lower()
-    
+
     if not preset:
         return  # No preset specified, use individual env vars
-    
+
     if preset == "mock":
         # Development mode: instant, no dependencies, all mocked
         os.environ["STROWGER_MODE"] = "mock"
@@ -69,7 +68,7 @@ def get_mcp_server(
 ) -> Union[MockSupabaseMCPServer, SupabaseMCPServer]:
     """Factory function to get the appropriate MCP server."""
     apply_preset_mode()  # Apply preset if set in .env
-    
+
     if mode is None:
         mode = os.getenv("STROWGER_MODE", "mock").lower()
 
@@ -129,7 +128,7 @@ def get_vector_store(
 ) -> Union[MockVectorStore, ChromaVectorStore]:
     """
     Factory function to get the appropriate vector store.
-    
+
     Supported modes:
     - "mock": In-memory storage (cleared on restart)
     - "chroma": Persistent local database
@@ -137,7 +136,7 @@ def get_vector_store(
     """
     if embedder is None:
         embedder = get_embedder()
-    
+
     if mode is None:
         mode = os.getenv("STROWGER_VECTOR_STORE", "mock").lower()
 

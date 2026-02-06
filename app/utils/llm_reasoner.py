@@ -1,4 +1,4 @@
-"""LLM reasoner module — moved from src/llm_reasoner.py."""
+"""LLM reasoner module"""
 from typing import Dict, Any, Optional
 
 
@@ -9,7 +9,7 @@ class MockLLMReasoner:
         pass
 
     def generate_reasoning(
-        self, 
+        self,
         recommendation: Dict[str, Any],
         context: str,
         score: float
@@ -17,7 +17,7 @@ class MockLLMReasoner:
         """Generate mock reasoning based on score and context."""
         text = recommendation.get("text", "")
         tags = recommendation.get("tags", [])
-        
+
         if score >= 0.7:
             confidence = "Very high confidence"
         elif score >= 0.5:
@@ -26,9 +26,9 @@ class MockLLMReasoner:
             confidence = "Moderate confidence"
         else:
             confidence = "Low confidence"
-        
+
         tag_str = ", ".join(tags) if tags else "general"
-        
+
         return (
             f"{confidence} this is relevant. "
             f"'{text}' matches your current context ({context}). "
@@ -67,7 +67,7 @@ class RealLLMReasoner:
         text = recommendation.get("text", "")
         tags = recommendation.get("tags", [])
         tag_str = ", ".join(tags) if tags else "general"
-        
+
         prompt = f"""Based on this user history item and current context, explain why this is a good recommendation in 1-2 sentences.
 
 History item: "{text}"

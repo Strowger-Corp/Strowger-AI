@@ -1,9 +1,49 @@
 import os
 from dotenv import load_dotenv
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.api.routes import create_note
+from app.api.websocket import websocket_router
+from app.api import router
+from config import load_config
+from app.utils.logger import get_logger
 from app.core.orchestrator import run_workflow
 
 # Load environment variables from .env file
 load_dotenv()
+
+logger = get_logger(__name__)
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application."""
+    config = load_config()
+    app = FastAPI(
+        title="Strowger AI Orchestrator API",
+        description="Personal History Recommendation Engine with Notes Integration",
+        version="1.0.0"
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.get("websocket", {}).get("allowed_origins", ["*"]),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(router)
+    app.include_router(websocket_router)
+
+    @app.get("/")
+    async def root():
+        return {"message": "Strowger AI Orchestrator API", "version": "1.0.0"}
+
+    @app.post("/notes")
+    def create_note_route(request: dict):
+        return create_note(request)
+
+    return app
 
 
 def main():
@@ -24,6 +64,10 @@ def main():
 
     for i, rec in enumerate(results, 1):
         print(f"{i}. {rec['text']} (score: {rec['_score']:.2%})")
+
+
+# Create the app instance
+app = create_app()
 
 
 if __name__ == "__main__":

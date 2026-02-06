@@ -1,0 +1,41 @@
+--- 1. User History Table
+CREATE TABLE user_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  category TEXT,
+  tags TEXT[] DEFAULT '{}',
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW(),
+  CONSTRAINT user_history_user_id_fkey UNIQUE(user_id, text, created_at)
+);
+
+CREATE INDEX idx_user_history_user_id ON user_history(user_id);
+CREATE INDEX idx_user_history_created_at ON user_history(created_at DESC);
+
+
+--- 2. Feedback Table
+CREATE TABLE user_feedback (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id TEXT NOT NULL,
+  history_id UUID NOT NULL REFERENCES user_history(id) ON DELETE CASCADE,
+  action TEXT CHECK (action IN ('acted', 'ignored')),
+  created_at TIMESTAMP DEFAULT NOW(),
+  CONSTRAINT unique_feedback UNIQUE(user_id, history_id, action, created_at)
+);
+
+CREATE INDEX idx_user_feedback_user_id ON user_feedback(user_id);
+CREATE INDEX idx_user_feedback_history_id ON user_feedback(history_id);
+
+--- 3. Embeddings Table (pgvector)
+CREATE TABLE embeddings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  history_id UUID NOT NULL UNIQUE REFERENCES user_history(id) ON DELETE CASCADE,
+  model TEXT NOT NULL DEFAULT 'all-MiniLM-L6-v2',
+  embedding vector(384),  -- 384-dim for all-MiniLM-L6-v2
+  created_at TIMESTAMP DEFAULT NOW(),
+  CONSTRAINT embeddings_embedding_not_null CHECK (embedding IS NOT NULL)
+);
+
+CREATE INDEX idx_embeddings_history_id ON embeddings(history_id);
+CREATE INDEX idx_embeddings_model ON embeddings(model);

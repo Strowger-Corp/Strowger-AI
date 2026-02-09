@@ -14,6 +14,7 @@ from app.utils.state import AgentState
 from app.services.mcp.client import MCPClient
 from app.services.mcp.server import MCPServer, set_mcp_server
 from app.services.mcp.google_calendar import setup_google_calendar
+from typing import Any, List, Dict, Optional
 
 logger = get_logger(__name__)
 
@@ -179,3 +180,63 @@ def get_orchestrator_instance() -> Orchestrator:
         config = load_config()
         _orchestrator_instance = Orchestrator(config)
     return _orchestrator_instance
+
+
+# ============================================================================
+# LEGACY INTERFACE (Backward Compatible)
+# ============================================================================
+
+def run_workflow(
+    context: str,
+    top_k: int = 3,
+    mode: str = "mock",
+    user_id: Optional[str] = None,
+    mock_data_path: Optional[str] = None,
+    enable_reasoning: bool = False,
+    llm_mode: Optional[str] = None,
+    llm_provider: str = "anthropic",
+    enable_embeddings: bool = False,
+    embedding_mode: Optional[str] = None,
+    vector_store_mode: str = "mock",
+) -> List[Dict[str, Any]]:
+    """Legacy orchestrator combining MCP, recommender, embeddings, and LLM.
+
+    Steps:
+    - retrieve history from MCP server (real Supabase or mock)
+    - get recommendations (using embeddings or tokens)
+    - optionally generate LLM reasoning for each recommendation
+    - return formatted results
+
+    Note: For advanced workflows, use Orchestrator instead.
+    """
+    from app.core.recommender import PersonalHistoryRecommender
+    from app.utils.config import get_mcp_server, get_llm_reasoner, get_embedder, get_vector_store
+
+    # Step 1: Retrieve history from MCP server
+    mcp = get_mcp_server(mode=mode, user_id=user_id, mock_data_path=mock_data_path)
+    history = mcp.get_user_history()
+
+    # Step 2: Set up recommender with optional embeddings
+    vector_store = None
+    if enable_embeddings:
+        embedder = get_embedder(mode=embedding_mode)
+        vector_store = get_vector_store(embedder, mode=vector_store_mode)
+
+    recommender = PersonalHistoryRecommender(history, vector_store=vector_store)
+    recs = recommender.recommend(context, top_k=top_k, use_embeddings=enable_embeddings)
+
+    # Step 3: Optionally add LLM reasoning
+    if enable_reasoning:
+        llm = get_llm_reasoner(mode=llm_mode, provider=llm_provider)
+        for rec in recs:
+            reasoning = llm.generate_reasoning(
+                recommendation=rec,
+                context=context,
+                score=rec.get("_score", 0)
+            )
+            rec["reasoning"] = reasoning
+
+    return recs
+
+
+__all__ = ["Orchestrator", "run_workflow", "get_orchestrator_instance"]

@@ -33,7 +33,9 @@ venv.bak/
 *.swp
 *.swo
 *~
-
+tests/
+.claude
+WEB_SEARCH_POC_GUIDE.md
 .DS_Store
 *.log
 tools/

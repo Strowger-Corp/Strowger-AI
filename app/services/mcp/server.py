@@ -65,6 +65,36 @@ class MCPServer:
                 self.server.create_initialization_options()
             )
     
+    async def execute(self, name: str, arguments: Dict[str, Any]) -> str:
+        """
+        Execute a tool through the MCP server (in-process).
+        This is the entry-point for in-process MCP calls --
+        it routes through MCPServer's own tool_registry so that
+        list_tools / call_tool handlers stay in sync.
+        """
+        return await self.tool_registry.execute_tool(name, arguments)
+
     def start(self):
         """Start the MCP server."""
         asyncio.run(self.run())
+
+
+# ---------------------------------------------------------------------------
+# Singleton -- one MCPServer for the whole process lifetime.
+# Orchestrator creates it; nodes retrieve it via get_mcp_server().
+# ---------------------------------------------------------------------------
+_mcp_server: MCPServer | None = None
+
+
+def get_mcp_server() -> MCPServer:
+    """Return the singleton MCPServer, creating it if needed."""
+    global _mcp_server
+    if _mcp_server is None:
+        _mcp_server = MCPServer()
+    return _mcp_server
+
+
+def set_mcp_server(server: MCPServer) -> None:
+    """Set the singleton (called by Orchestrator so config is respected)."""
+    global _mcp_server
+    _mcp_server = server

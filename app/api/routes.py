@@ -1,12 +1,16 @@
 """FastAPI routes for Strowger AI recommendation engine."""
 
 from typing import Dict, List, Optional
+from fastapi import APIRouter
 from pydantic import BaseModel
 from app.core.orchestrator import run_workflow, LANGGRAPH_AVAILABLE
 from app.utils.config import get_config
 
 # Import the notes graph workflow
 from app.core.notes_graph import notes_app
+
+# Create API router
+router = APIRouter()
 
 
 class RecommendationRequest(BaseModel):
@@ -52,7 +56,7 @@ class HealthResponse(BaseModel):
     config: Dict
 
 
-
+@router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Health check endpoint."""
     config = get_config()
@@ -69,9 +73,10 @@ def health() -> HealthResponse:
     )
 
 
+@router.post("/notes")
 def create_note(request: CreateNoteRequest) -> Dict:
     """Create a new note and trigger preference extraction.
-    
+
     This endpoint:
     1. Saves the note content to the database.
     2. Runs an LLM extraction to find preferences in the note.
@@ -101,12 +106,13 @@ def create_note(request: CreateNoteRequest) -> Dict:
         }
 
 
+@router.post("/recommend", response_model=RecommendationResponse)
 def recommend(request: RecommendationRequest) -> RecommendationResponse:
     """Get recommendations for a query.
-    
+
     Args:
         request: Recommendation request with query and options
-        
+
     Returns:
         Recommendations with scores and optional reasoning
     """
@@ -203,6 +209,7 @@ def recommend(request: RecommendationRequest) -> RecommendationResponse:
 
 
 __all__ = [
+    "router",  # Main export
     "health",
     "recommend",
     "create_note",

@@ -255,7 +255,7 @@ def run_workflow(
     # Step 2: Retrieve Notes & Preferences (New Integration)
     notes = []
     preferences = []
-    if user_id and mode == "real":  # Only fetch real notes in real mode
+    if user_id: # Fetch notes in both mock and real modes
         try:
             notes = fetch_notes(user_id)
             preferences = fetch_preferences(user_id)

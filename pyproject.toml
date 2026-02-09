@@ -23,12 +23,18 @@ mcp = ">=1.0.0"
 python-dotenv = ">=1.0.0"
 supabase = ">=2.0.0"
 
+# LLM Providers (Required for REAL mode)
+anthropic = ">=0.78.0"
+openai = ">=1.0.0"
+
+# Embeddings & Vector Store (Required for REAL embedding mode)
+sentence-transformers = ">=5.0.0"
+chromadb = ">=0.4.0"
+
 # Development dependencies can go under dev-dependencies
 [tool.poetry.dev-dependencies]
-# If you plan to use optional features, add them here
-# anthropic = "*"
-# openai = "*"
-#sentence-transformers = "*"
+pytest = "*"
+pytest-asyncio = "*"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

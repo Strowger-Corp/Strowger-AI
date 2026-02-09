@@ -2,9 +2,8 @@ import os
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.routes import create_note
+from app.api.routes import router
 from app.api.websocket import websocket_router
-from app.api import router
 from config import load_config
 from app.utils.logger import get_logger
 from app.core.orchestrator import run_workflow
@@ -32,16 +31,13 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # Include routers - they handle all /health, /notes, /recommend endpoints
     app.include_router(router)
     app.include_router(websocket_router)
 
     @app.get("/")
     async def root():
         return {"message": "Strowger AI Orchestrator API", "version": "1.0.0"}
-
-    @app.post("/notes")
-    def create_note_route(request: dict):
-        return create_note(request)
 
     return app
 

@@ -49,33 +49,37 @@ class MockLLM:
 def generate_embedding_node(state: NoteState) -> NoteState:
     """Generates an embedding for the note content."""
     embedder = get_embedder(mode=os.getenv("STROWGER_EMBEDDING_MODE", "mock"))
-    
+
     text = state['content']
     vector = None
 
-    # 1. Check for LangChain Interface (embed_query)
-    if hasattr(embedder, 'embed_query'):
+    # 1. Check for project-specific interface (embed_text)
+    if hasattr(embedder, 'embed_text'):
+        vector = embedder.embed_text(text)
+
+    # 2. Check for LangChain Interface (embed_query)
+    elif hasattr(embedder, 'embed_query'):
         vector = embedder.embed_query(text)
-        
-    # 2. Check for standard SentenceTransformer interface (encode)
+
+    # 3. Check for standard SentenceTransformer interface (encode)
     elif hasattr(embedder, 'encode'):
         vector = embedder.encode(text)
-        
-    # 3. Check for generic/custom interface (embed)
+
+    # 4. Check for generic/custom interface (embed)
     elif hasattr(embedder, 'embed'):
         vector = embedder.embed(text)
-        
+
     else:
         # Fallback if object is callable
         try:
             vector = embedder(text)
         except Exception as e:
-            raise AttributeError(f"Embedder {type(embedder).__name__} has no compatible method (.embed_query, .encode, or .embed).")
+            raise AttributeError(f"Embedder {type(embedder).__name__} has no compatible method (.embed_text, .embed_query, .encode, or .embed).")
 
     # Convert numpy array to Python list if necessary
     if hasattr(vector, 'tolist'):
         vector = vector.tolist()
-        
+
     logger.info(f"Generated embedding of dimension {len(vector)}")
     return {"embedding": vector}
 

@@ -14,7 +14,7 @@ logger = get_logger(__name__)
 
 
 # ===========================================================================
-# Teammate helpers — doc_topics routing
+# Helper functions
 # ===========================================================================
 
 def _preview_text(value: Any, limit: int = 800) -> str:
@@ -63,6 +63,17 @@ def _build_doc_request(context: Dict[str, Any], message_text: str) -> Dict[str, 
     return doc_request
 
 
+def _build_doc_structure_request(context: Dict[str, Any], message_text: str) -> Dict[str, Any]:
+    """Build doc_structure request from context"""
+    doc_request = {
+        "text": context.get("text", "") or message_text,
+        "mode": context.get("mode", "fast"),
+        "language": context.get("language", "auto"),
+        "detail_level": context.get("detail_level", "medium"),
+    }
+    return doc_request
+
+
 async def _route_with_llm(
     config: Dict[str, Any],
     message_text: str,
@@ -76,9 +87,10 @@ async def _route_with_llm(
     system_prompt = (
         "You are a ROUTER. Decide the next route for this request.\n"
         "Return STRICT JSON ONLY. No markdown. No explanations.\n"
-        "Schema exactly: {\"route\":\"doc_topics|response|mcp_tools\",\"tool\":null|\"weather\",\"confidence\":0.0}\n"
+        "Schema exactly: {\"route\":\"doc_topics|doc_structure|response|mcp_tools\",\"tool\":null|\"weather\",\"confidence\":0.0}\n"
         "Rules:\n"
-        "- route=doc_topics when the user wants important topics from a document OR when context.text is provided.\n"
+        "- route=doc_topics when the user wants TOPICS/THEMES from a document.\n"
+        "- route=doc_structure when the user wants STRUCTURE/PARSING of a document (headings, sections, paragraphs).\n"
         "- route=mcp_tools with tool=weather only if the user asks for weather.\n"
         "- Otherwise route=response.\n"
         "- confidence is 0..1.\n"
@@ -104,7 +116,7 @@ async def _route_with_llm(
     tool = payload.get("tool")
     confidence = payload.get("confidence")
 
-    if route not in {"doc_topics", "response", "mcp_tools"}:
+    if route not in {"doc_topics", "doc_structure", "response", "mcp_tools"}:
         raise ValueError("Invalid route")
     if tool not in (None, "weather"):
         raise ValueError("Invalid tool")
@@ -374,6 +386,17 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
             "mcp_tools_needed": [],
         }
 
+    # --- 1b. Deterministic doc_structure from context.task ---
+    if context.get("task") == "doc_structure":
+        doc_request = _build_doc_structure_request(context, last_message_text)
+        return {
+            "route_key": "doc_structure",
+            "doc_structure_request": doc_request,
+            "needs_mcp_tools": False,
+            "mcp_tools_needed": [],
+        }
+
+    # Early exit if not a HumanMessage
     if not isinstance(last_message, HumanMessage):
         return {"needs_mcp_tools": False, "ready_for_response": True}
 
@@ -422,6 +445,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                     "mcp_tools_needed": [],
                 }
 
+            if route_result["route"] == "doc_structure":
+                doc_request = _build_doc_structure_request(context, message_text)
+                return {
+                    "route_key": "doc_structure",
+                    "doc_structure_request": doc_request,
+                    "needs_mcp_tools": False,
+                    "mcp_tools_needed": [],
+                }
+
             if route_result["route"] == "mcp_tools" and route_result["tool"] == "weather":
                 duration_ms = (time.time() - start_time) * 1000
                 log_decision_simple(
@@ -444,16 +476,16 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 error=str(e)
             )
 
-        # --- 5. No tool needed ---
-        duration_ms = (time.time() - start_time) * 1000
-        log_decision_simple(
-            message_text,
-            {"tool": "none"},
-            routing_method or "default",
-            duration_ms
-        )
-        logger.info("[DECISION] -> no tool, routing to LLM response")
-        return {"needs_mcp_tools": False, "ready_for_response": True}
+    # --- 5. No tool needed ---
+    duration_ms = (time.time() - start_time) * 1000
+    log_decision_simple(
+        message_text,
+        {"tool": "none"},
+        routing_method or "default",
+        duration_ms
+    )
+    logger.info("[DECISION] -> no tool, routing to LLM response")
+    return {"needs_mcp_tools": False, "ready_for_response": True}
 
     # --- Multiple tools (chained) ---
     if "tools" in route:

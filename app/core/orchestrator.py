@@ -33,6 +33,7 @@ from app.nodes import (
     mcp_tool_node,
     decision_node,
     doc_topics_node,
+    doc_structure_node,
     response_node,
     error_handler_node
 )
@@ -80,6 +81,7 @@ class Orchestrator:
         workflow.add_node("decision", decision_node)
         workflow.add_node("mcp_tools", mcp_tool_node)
         workflow.add_node("doc_topics", doc_topics_node)
+        workflow.add_node("doc_structure", doc_structure_node)
         workflow.add_node("response", response_node)
         workflow.add_node("error_handler", error_handler_node)
 
@@ -89,13 +91,14 @@ class Orchestrator:
         # Flow: Input → Decision
         workflow.add_edge("process_input", "decision")
 
-        # Decision routes to: MCP Tools, Response, or Error Handler
+        # Decision routes to: MCP Tools, Doc Topics, Doc Structure, Response, or Error Handler
         workflow.add_conditional_edges(
             "decision",
             self._route_decision,
             {
                 "mcp_tools": "mcp_tools",
                 "doc_topics": "doc_topics",
+                "doc_structure": "doc_structure",
                 "response": "response",
                 "error": "error_handler"
             }
@@ -108,6 +111,16 @@ class Orchestrator:
         workflow.add_conditional_edges(
             "doc_topics",
             self._route_doc_topics,
+            {
+                "error_handler": "error_handler",
+                "end": END
+            }
+        )
+
+        # Doc structure can finish directly or route to error handler.
+        workflow.add_conditional_edges(
+            "doc_structure",
+            self._route_doc_structure,
             {
                 "error_handler": "error_handler",
                 "end": END
@@ -133,12 +146,20 @@ class Orchestrator:
             return "error"
         if state.get("route_key") == "doc_topics":
             return "doc_topics"
+        if state.get("route_key") == "doc_structure":
+            return "doc_structure"
         if state.get("needs_mcp_tools"):
             return "mcp_tools"
         return "response"
 
     def _route_doc_topics(self, state: AgentState) -> str:
         """Route doc topic node output to error handler when needed."""
+        if state.get("error"):
+            return "error_handler"
+        return "end"
+
+    def _route_doc_structure(self, state: AgentState) -> str:
+        """Route doc structure node output to error handler when needed."""
         if state.get("error"):
             return "error_handler"
         return "end"
@@ -165,6 +186,7 @@ class Orchestrator:
                 "needs_mcp_tools": False,
                 "mcp_tools_needed": [],
                 "doc_topics_request": None,
+                "doc_structure_request": None,
                 "route_key": None,
                 "error": None
             }
@@ -202,6 +224,7 @@ class Orchestrator:
             "needs_mcp_tools": False,
             "mcp_tools_needed": [],
             "doc_topics_request": None,
+            "doc_structure_request": None,
             "route_key": None,
             "error": None
         }

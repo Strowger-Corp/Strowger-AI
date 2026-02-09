@@ -4,6 +4,7 @@ from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from app.utils.state import AgentState
 from app.utils.logger import get_logger
 from app.utils.llm_factory import get_llm
+from config import load_config
 
 logger = get_logger(__name__)
 
@@ -62,6 +63,7 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
     messages = state.get("messages", [])
     context = state.get("context", {})
 
+    
     if not messages:
         return {
             "messages": [AIMessage(content="No messages to process")],
@@ -69,6 +71,14 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
         }
 
     llm_config = context.get("llm", {})
+    
+    # Get LLM config from app config (not request context)
+    config = state.get("config") or load_config()
+    llm_config = config.get("llm", {})
+    provider = str(llm_config.get("provider", "openai")).lower()
+    if provider != "ollama" and not llm_config.get("api_key"):
+        return {"error": "Missing LLM_API_KEY in configuration"}
+
     llm = get_llm(llm_config)
 
     try:

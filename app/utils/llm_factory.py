@@ -19,6 +19,7 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
     model = config.get("model", "gpt-4")
     temperature = config.get("temperature", 0.7)
     api_key = config.get("api_key")
+    base_url = config.get("base_url", "http://127.0.0.1:11434")
     
     if provider == "openai":
         return ChatOpenAI(
@@ -37,6 +38,14 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
             model=model,
             temperature=temperature,
             google_api_key=api_key
+        )
+    elif provider == "ollama":
+        from langchain_ollama import ChatOllama
+
+        return ChatOllama(
+            model=model,
+            base_url=base_url,
+            temperature=temperature,
         )
     else:
         # Default to OpenAI

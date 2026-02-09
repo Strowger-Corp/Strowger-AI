@@ -12,3 +12,9 @@ class AgentState(TypedDict):
     ready_for_response: bool
     error: Optional[str]
     response: Optional[str]
+    tool_result: Optional[Any]
+    doc_topics_result: Optional[Any]
+    doc_topics_request: Optional[Dict[str, Any]]
+    route_key: Optional[str]
+    config: Dict[str, Any]
+    mcp_client: Any

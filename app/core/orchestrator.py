@@ -5,6 +5,7 @@ from app.nodes import (
     process_input_node,
     mcp_tool_node,
     decision_node,
+    doc_topics_node,
     response_node,
     error_handler_node
 )
@@ -42,6 +43,7 @@ class Orchestrator:
         workflow.add_node("process_input", process_input_node)
         workflow.add_node("decision", decision_node)
         workflow.add_node("mcp_tools", mcp_tool_node)
+        workflow.add_node("doc_topics", doc_topics_node)
         workflow.add_node("response", response_node)
         workflow.add_node("error_handler", error_handler_node)
         
@@ -57,6 +59,7 @@ class Orchestrator:
             self._route_decision,
             {
                 "mcp_tools": "mcp_tools",
+                "doc_topics": "doc_topics",
                 "response": "response",
                 "error": "error_handler"
             }
@@ -64,9 +67,26 @@ class Orchestrator:
         
         # After MCP tools, go back to decision
         workflow.add_edge("mcp_tools", "decision")
+
+        # Doc topics can finish directly or route to error handler.
+        workflow.add_conditional_edges(
+            "doc_topics",
+            self._route_doc_topics,
+            {
+                "error_handler": "error_handler",
+                "end": END
+            }
+        )
         
-        # Response and Error Handler end the workflow
-        workflow.add_edge("response", END)
+        # Response can still route to error_handler when node returns an error
+        workflow.add_conditional_edges(
+            "response",
+            self._route_response,
+            {
+                "error_handler": "error_handler",
+                "end": END
+            }
+        )
         workflow.add_edge("error_handler", END)
         
         return workflow.compile()
@@ -75,9 +95,23 @@ class Orchestrator:
         """Simple routing: check state flags"""
         if state.get("error"):
             return "error"
+        if state.get("route_key") == "doc_topics":
+            return "doc_topics"
         if state.get("needs_mcp_tools"):
             return "mcp_tools"
         return "response"
+
+    def _route_doc_topics(self, state: AgentState) -> str:
+        """Route doc topic node output to error handler when needed."""
+        if state.get("error"):
+            return "error_handler"
+        return "end"
+
+    def _route_response(self, state: AgentState) -> str:
+        """Route response output to error handler when response node sets an error."""
+        if state.get("error"):
+            return "error_handler"
+        return "end"
     
     async def process(self, input_data: dict) -> dict:
         """Process a message through the workflow"""
@@ -90,14 +124,24 @@ class Orchestrator:
                 "messages": [HumanMessage(content=input_data.get("message", ""))],
                 "context": context,
                 "session_id": input_data.get("session_id"),
+                "mcp_client": self.mcp_client,
+                "config": self.config,
                 "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+                "doc_topics_request": None,
+                "route_key": None,
                 "error": None
             }
 
             
             result = await self.graph.ainvoke(initial_state)
+            response_text = result.get("response")
+            if response_text is None and result.get("messages"):
+                response_text = result.get("messages", [])[-1].content
+            if response_text is None:
+                response_text = ""
             return {
-                "response": result.get("messages", [])[-1].content if result.get("messages") else "",
+                "response": response_text,
                 "state": result
             }
         except Exception as e:
@@ -117,7 +161,12 @@ class Orchestrator:
             "messages": [HumanMessage(content=input_data.get("message", ""))],
             "context": context,
             "session_id": input_data.get("session_id"),
+            "mcp_client": self.mcp_client,
+            "config": self.config,
             "needs_mcp_tools": False,
+            "mcp_tools_needed": [],
+            "doc_topics_request": None,
+            "route_key": None,
             "error": None
         }
         return self.graph.astream(initial_state)

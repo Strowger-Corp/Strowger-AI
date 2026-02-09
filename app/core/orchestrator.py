@@ -21,6 +21,8 @@ from enum import Enum
 from app.core.recommender import PersonalHistoryRecommender
 from app.utils.config import get_mcp_server, get_llm_reasoner, get_embedder, get_vector_store
 
+logger = get_logger(__name__)
+
 
 
 class Orchestrator:

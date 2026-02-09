@@ -1,84 +1,56 @@
-from fastapi import APIRouter, HTTPException, Depends
+from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
-from app.core.orchestrator import Orchestrator
-from app.utils.logger import get_logger
 
-logger = get_logger(__name__)
+from app.core.orchestrator import run_workflow
+from app.utils.logger import logger
 
-router = APIRouter(prefix="/api/v1", tags=["orchestrator"])
-
-# TODO: Add your request/response models
-class ProcessRequest(BaseModel):
-    message: str
-    context: Optional[Dict[str, Any]] = {}
-    session_id: Optional[str] = None
-
-class ProcessResponse(BaseModel):
-    response: str
-    session_id: Optional[str] = None
-    error: Optional[str] = None
+# --- Pydantic Models (Exported for app.py) ---
 
 class HealthResponse(BaseModel):
     status: str
     version: str = "1.0.0"
 
-def get_orchestrator() -> Orchestrator:
-    from app.core.orchestrator import get_orchestrator_instance
-    return get_orchestrator_instance()
+class RecommendationRequest(BaseModel):
+    query: str
+    top_k: int = 5
+    user_id: Optional[str] = "anonymous"
+    use_embeddings: bool = True
+    use_reasoning: bool = False
 
-@router.post("/process", response_model=ProcessResponse)
-async def process_message(
-    request: ProcessRequest,
-    orchestrator: Orchestrator = Depends(get_orchestrator)
-):
-    """
-    Process a message through the orchestrator.
-    
-    TODO: Add validation, rate limiting, authentication
-    """
-    try:
-        input_data = {
-            "message": request.message,
-            "context": request.context,
-            "session_id": request.session_id
-        }
-        
-        result = await orchestrator.process(input_data)
-        
-        return ProcessResponse(
-            response=result.get("response", ""),
-            session_id=request.session_id,
-            error=result.get("error")
-        )
-    except Exception as e:
-        logger.error(f"API error processing message: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+class RecommendationResponse(BaseModel):
+    query: str
+    recommendations: List[Dict[str, Any]]
+    count: int
 
-@router.get("/health", response_model=HealthResponse)
-async def health_check():
-    """
-    Health check endpoint.
-    
-    TODO: Add health checks (database, services, etc.)
-    """
+# --- Logic Functions (Exported for app.py) ---
+
+def health() -> HealthResponse:
+    """Health check logic."""
     return HealthResponse(status="healthy")
 
-@router.get("/tools")
-async def list_tools(orchestrator: Orchestrator = Depends(get_orchestrator)):
+def recommend(request: RecommendationRequest) -> RecommendationResponse:
     """
-    List available MCP tools.
-    
-    TODO: Add filtering, pagination, search
+    Recommendation logic using the run_workflow orchestrator.
     """
     try:
-        tools = await orchestrator.mcp_client.list_tools()
-        return {"tools": tools}
-    except Exception as e:
-        logger.error(f"Error listing tools: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.info(f"Processing recommendation for user {request.user_id}: {request.query}")
 
-# TODO: Add more endpoints as needed
-# @router.post("/custom-endpoint")
-# async def custom_endpoint():
-#     pass
+        # Call the orchestrator
+        results = run_workflow(
+            context=request.query,
+            top_k=request.top_k,
+            mode="mock",       # You might want to make this dynamic based on environment
+            user_id=request.user_id,
+            enable_reasoning=request.use_reasoning,
+            enable_embeddings=request.use_embeddings
+        )
+
+        return RecommendationResponse(
+            query=request.query,
+            recommendations=results,
+            count=len(results)
+        )
+    except Exception as e:
+        logger.error(f"Error in recommend logic: {e}")
+        # Re-raise the exception so app.py can catch it and return a 500
+        raise e

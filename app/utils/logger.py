@@ -23,3 +23,6 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     
     _loggers[name] = logger
     return logger
+
+# FIX: Create a default 'logger' instance that can be imported directly
+logger = get_logger("app")

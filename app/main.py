@@ -1,36 +1,30 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from app.api.routes import router
-from app.api.websocket import websocket_router
-from config import load_config
-from app.utils.logger import get_logger
+import os
+from dotenv import load_dotenv
+from app.core.orchestrator import run_workflow
 
-logger = get_logger(__name__)
+# Load environment variables from .env file
+load_dotenv()
 
-def create_app() -> FastAPI:
-    config = load_config()
-    
-    app = FastAPI(
-        title="Strowger AI",
-        description="LangGraph Orchestrator with MCP support",
-        version="1.0.0"
+
+def main():
+    """Small CLI entry for manual runs during development.
+
+    Reads simple env vars and runs the workflow using mock data by default.
+    """
+    intent = os.getenv("STROWGER_INTENT", "I want to stay healthy and fit tomorrow")
+    top_k = int(os.getenv("STROWGER_TOP_K", "4"))
+
+    results = run_workflow(
+        context=intent,
+        top_k=top_k,
+        mode=os.getenv("STROWGER_MODE", "mock"),
+        enable_embeddings=(os.getenv("STROWGER_EMBEDDING_MODE", "mock") != "mock"),
+        enable_reasoning=(os.getenv("STROWGER_LLM_MODE", "mock") != "mock"),
     )
-    
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=config.get("websocket", {}).get("allowed_origins", ["*"]),
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    
-    app.include_router(router)
-    app.include_router(websocket_router)
-    
-    @app.get("/")
-    async def root():
-        return {"message": "Strowger AI Orchestrator API", "version": "1.0.0"}
-    
-    return app
 
-app = create_app()
+    for i, rec in enumerate(results, 1):
+        print(f"{i}. {rec['text']} (score: {rec['_score']:.2%})")
+
+
+if __name__ == "__main__":
+    main()

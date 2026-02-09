@@ -43,3 +43,27 @@ tools/
 doc.txt
 manual_test_report.txt
 manual_test_report.txt
+# Environment configuration
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# API Keys and credentials
+*.key
+*.pem
+
+# Cache and build
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Chroma vector database
+data/chroma_db/
+
+# Test files
+test_real_embeddings.py

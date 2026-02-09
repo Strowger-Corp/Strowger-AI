@@ -266,14 +266,9 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
 
         logger.info("[DECISION] -> no tool, routing to LLM response")
 
-    # No tool needed
-                "mcp_tools_needed": [{"name": "weather", "arguments": {}, "id": "1"}],
-            }
-
     # Otherwise, generate response
     return {
         "route_key": None,
         "needs_mcp_tools": False,
-        "ready_for_response": True
         "ready_for_response": True,
     }

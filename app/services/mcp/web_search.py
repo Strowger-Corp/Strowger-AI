@@ -1,8 +1,9 @@
 import asyncio
 import re
 import httpx
-from lxml import html as lxml_html
+import trafilatura
 from ddgs import DDGS
+from langchain_ollama import ChatOllama
 from app.services.mcp.server import get_mcp_server
 from app.utils.logger import get_logger
 
@@ -78,52 +79,94 @@ def _filter_relevant(text: str, query: str) -> str:
     return " ".join(kept)
 
 
+# --- LLM-based relevance scoring ----------------------------------------------
+
+async def _score_relevance(text: str, query: str) -> float:
+    """Score relevance of text to query using local LLM (0.0-10.0).
+
+    Uses llama3.2:1b (fast, local) to evaluate if content is on-topic.
+    Returns 0.0 if scoring fails.
+    """
+    if not text or not query:
+        return 0.0
+
+    # Truncate text to 500 chars for faster scoring
+    text_sample = text[:500]
+
+    prompt = f"""Query: "{query}"
+
+Text: "{text_sample}"
+
+On a scale of 0-10, how relevant is this text to the query? Only output the number.
+0 = completely off-topic
+10 = highly relevant
+
+Score:"""
+
+    try:
+        llm = ChatOllama(model="llama3.2:1b", temperature=0)
+        response = await llm.ainvoke(prompt)
+        score_str = response.content.strip()
+        # Extract first number found
+        match = re.search(r"(\d+(?:\.\d+)?)", score_str)
+        if match:
+            score = float(match.group(1))
+            return min(10.0, max(0.0, score))  # Clamp to 0-10
+        return 0.0
+    except Exception as e:
+        logger.warning(f"[RELEVANCE SCORE] Failed: {e}")
+        return 0.0
+
+
 # --- Content extraction --------------------------------------------------------
 
 async def _fetch_page_content(url: str, query: str, max_chars: int = 2000) -> str | None:
-    """Fetch a single URL and extract text relevant to *query*.
+    """Fetch a single URL and extract main content using Trafilatura.
 
     Pipeline:
-      1. Strip known-noise tags (_STRIP_TAGS).
-      2. Strip elements whose class/id matches _NOISE_ATTR_RE.
-      3. Extract plain text.
-      4. Filter sentences by relevance to the query.
+      1. Fetch URL (httpx)
+      2. Extract main content with Trafilatura (removes nav, ads, footers automatically)
+      3. Filter by relevance (keep meaningful sentences)
+      4. Truncate to max_chars
+
     Returns None on any failure or if nothing survives filtering.
     """
     try:
+        # Fetch URL
         async with httpx.AsyncClient(timeout=10, headers=_HEADERS) as client:
             response = await client.get(url)
             if response.status_code != 200:
                 return None
-            tree = lxml_html.fromstring(response.text)
+            html_content = response.text
 
-            # 1. Remove structural-noise tags (list() avoids mutation-skip bug)
-            for el in list(tree.iter(*_STRIP_TAGS)):
-                el.drop_tree()
+        # Extract main content with Trafilatura (runs in thread to avoid blocking)
+        text = await asyncio.to_thread(
+            trafilatura.extract,
+            html_content,
+            include_comments=False,
+            include_tables=False,
+            no_fallback=False,  # Use fallback extraction if main method fails
+        )
 
-            # 2. Remove elements with noisy class/id attributes
-            for el in list(tree.iter()):
-                for attr in ("class", "id"):
-                    val = el.get(attr, "")
-                    if val and _NOISE_ATTR_RE.search(val):
-                        el.drop_tree()
-                        break
+        if not text or not text.strip():
+            return None
 
-            # 3. Plain-text extraction
-            text = " ".join(tree.text_content().split())
-            if not text.strip():
-                return None
+        # Filter relevant sentences
+        text = _filter_relevant(text, query)
+        text = text.strip()[:max_chars]
+        return text if text else None
 
-            # 4. Keep only sentences relevant to the user query
-            text = _filter_relevant(text, query)
-            text = text.strip()[:max_chars]
-            return text if text else None
-    except Exception:
+    except Exception as e:
+        logger.debug(f"[CONTENT FETCH] Error for {url}: {e}")
         return None
 
 
 async def _enrich_results(results: list, query: str, max_fetch: int = 3) -> list:
-    """Fetch full page content for the top N results. Falls back to DDG snippet on failure."""
+    """Fetch full page content for the top N results and score relevance.
+
+    Only keeps extracted content if relevance score ≥ 6.0 (out of 10).
+    Falls back to DDG snippet for low-scoring or failed extractions.
+    """
     targets = [(i, r.get("href", "")) for i, r in enumerate(results[:max_fetch]) if r.get("href")]
     if not targets:
         return results
@@ -136,10 +179,16 @@ async def _enrich_results(results: list, query: str, max_fetch: int = 3) -> list
     enriched = list(results)
     for (i, url), content in zip(targets, pages):
         if isinstance(content, str) and content:
-            enriched[i] = {**enriched[i], "body": content}
-            logger.info(f"[CONTENT FETCH] #{i+1}: {len(content)} chars from {url}")
+            # Score relevance using local LLM
+            score = await _score_relevance(content, query)
+
+            if score >= 6.0:
+                enriched[i] = {**enriched[i], "body": content}
+                logger.info(f"[CONTENT FETCH] #{i+1}: {len(content)} chars from {url} (score: {score:.1f}/10)")
+            else:
+                logger.info(f"[CONTENT FETCH] #{i+1}: low relevance (score: {score:.1f}/10), fallback to snippet")
         else:
-            logger.info(f"[CONTENT FETCH] #{i+1}: fallback to snippet")
+            logger.info(f"[CONTENT FETCH] #{i+1}: extraction failed, fallback to snippet")
 
     return enriched
 

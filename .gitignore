@@ -33,9 +33,11 @@ venv.bak/
 *.swp
 *.swo
 *~
-tests/
 .claude
 WEB_SEARCH_POC_GUIDE.md
+GOOGLE_CALENDAR_INTEGRATION_GUIDE.md
+credentials.json
+token.json
 .DS_Store
 *.log
 tools/

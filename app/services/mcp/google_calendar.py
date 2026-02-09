@@ -1,0 +1,744 @@
+import os
+import datetime
+import asyncio
+import re
+from typing import Dict, Any, List, Optional
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
+from google.auth.transport.requests import Request
+from googleapiclient.discovery import build
+from app.services.mcp.server import get_mcp_server
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+SCOPES = [os.getenv("GOOGLE_CALENDAR_SCOPES", "https://www.googleapis.com/auth/calendar")]
+CREDENTIALS_FILE = os.getenv("GOOGLE_CALENDAR_CREDENTIALS_FILE", "credentials.json")
+TOKEN_FILE = os.getenv("GOOGLE_CALENDAR_TOKEN_FILE", "token.json")
+
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+def _get_calendar_service():
+    """
+    Authenticate and return a Google Calendar service object.
+
+    First run: opens browser for OAuth consent.
+    Subsequent runs: uses saved token.json.
+
+    Why this pattern:
+    - OAuth 2.0 requires user consent the first time
+    - token.json stores the refresh token for subsequent calls
+    - Refresh happens automatically when token expires
+    """
+    creds = None
+
+    # Check if we have a saved token
+    if os.path.exists(TOKEN_FILE):
+        creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
+
+    # If no valid credentials, authenticate
+    if not creds or not creds.valid:
+        if creds and creds.expired and creds.refresh_token:
+            # Token expired but we have refresh token → refresh
+            creds.refresh(Request())
+        else:
+            # No token → full OAuth flow (opens browser)
+            flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, SCOPES)
+            creds = flow.run_local_server(port=0, access_type='offline', prompt='consent')
+
+        # Save the token for next time
+        with open(TOKEN_FILE, "w") as token:
+            token.write(creds.to_json())
+
+    return build("calendar", "v3", credentials=creds)
+
+
+# ---------------------------------------------------------------------------
+# Helper Functions
+# ---------------------------------------------------------------------------
+def _parse_datetime(date_str: str) -> datetime.datetime:
+    """
+    Parse various date formats into datetime.
+
+    Supported formats (French + English):
+
+    Relative days:
+    - aujourd'hui, today → today 09:00
+    - demain, tomorrow → tomorrow 09:00
+    - après-demain, day after tomorrow → +2 days
+    - hier, yesterday → yesterday 09:00
+    - avant-hier, day before yesterday → -2 days
+
+    Weekdays:
+    - lundi, monday → next Monday (or today if already Monday)
+    - lundi prochain, next monday → next Monday (always forward)
+    - lundi dernier, last monday → last Monday (backwards)
+    - ce lundi, this monday → this week's Monday
+    - mercredi à 15h30 → next Wednesday at 15:30
+
+    Week/Weekend:
+    - cette semaine, this week → today
+    - semaine prochaine, next week → next Monday
+    - semaine dernière, last week → last Monday
+    - dans une semaine, in a week → +7 days
+    - dans deux semaines, in two weeks → +14 days
+    - ce week-end, this weekend → next Saturday
+    - le week-end prochain, next weekend → next Saturday (forward)
+
+    Numeric relative:
+    - dans 3 jours, in 3 days → +3 days
+    - dans 2 semaines, in 2 weeks → +2 weeks
+    - dans 1 mois, in 1 month → +1 month
+
+    Time only:
+    - 14h, 14h30, 2pm, 2:30pm → today at that time (or tomorrow if passed)
+
+    Absolute:
+    - 2026-03-15 → date only (assumes 09:00)
+    - 2026-03-15 14:30 → date + time
+    - 2026-03-15T14:30:00 → ISO format
+
+    Why flexible parsing:
+    - Users write dates in many formats
+    - LLMs output dates in various formats
+    - Reduces LLM date calculation errors
+    """
+    
+
+    date_str = date_str.strip().lower()
+    now = datetime.datetime.now()
+
+    # "demain à 14h" or "demain à 14h30" or "aujourd'hui à 10h"
+    match = re.match(r"(demain|aujourd'hui|today|tomorrow)\s*(?:à|at)?\s*(\d{1,2})h(\d{2})?", date_str)
+    if match:
+        day_word, hour, minute = match.groups()
+        hour = int(hour)
+        minute = int(minute) if minute else 0
+        if day_word in ("demain", "tomorrow"):
+            base = now + datetime.timedelta(days=1)
+        else:
+            base = now
+        return base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+    # Relative dates (French + English) - simple form without time
+    if date_str in ("aujourd'hui", "today"):
+        return now.replace(hour=9, minute=0, second=0)
+    if date_str in ("demain", "tomorrow"):
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=1)
+    if date_str in ("après-demain", "after tomorrow", "day after tomorrow"):
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=2)
+    if date_str in ("hier", "yesterday"):
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=-1)
+    if date_str in ("avant-hier", "day before yesterday"):
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=-2)
+
+    # Week-related
+    if date_str in ("cette semaine", "this week"):
+        # Return start of today (beginning of "this week" period)
+        return now.replace(hour=0, minute=0, second=0)
+    if date_str in ("semaine prochaine", "la semaine prochaine", "next week"):
+        # Next Monday
+        days_until_monday = (7 - now.weekday()) % 7
+        if days_until_monday == 0:
+            days_until_monday = 7
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=days_until_monday)
+    if date_str in ("semaine dernière", "la semaine dernière", "last week"):
+        # Last Monday
+        days_since_monday = now.weekday()
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=-days_since_monday - 7)
+    if date_str in ("dans une semaine", "in a week", "in one week"):
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=7)
+    if date_str in ("dans deux semaines", "in two weeks"):
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=14)
+
+    # Weekend
+    if date_str in ("ce week-end", "ce weekend", "this weekend"):
+        # Next Saturday
+        days_until_saturday = (5 - now.weekday()) % 7
+        if days_until_saturday == 0 and now.hour < 9:
+            days_until_saturday = 0  # Today if it's Saturday morning
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=days_until_saturday)
+    if date_str in ("le week-end prochain", "le weekend prochain", "next weekend"):
+        # Next Saturday (always forward)
+        days_until_saturday = (5 - now.weekday()) % 7
+        if days_until_saturday <= 1:  # If it's Friday or Saturday, go to next week
+            days_until_saturday += 7
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=days_until_saturday)
+    if date_str in ("ce mois", "ce mois-ci", "this month"):
+        return now.replace(day=1, hour=0, minute=0, second=0)
+    if date_str in ("le mois prochain", "mois prochain", "next month"):
+        # First day of next month
+        if now.month == 12:
+            return now.replace(year=now.year + 1, month=1, day=1, hour=9, minute=0, second=0)
+        return now.replace(month=now.month + 1, day=1, hour=9, minute=0, second=0)
+
+    # "dans X jours" / "in X days"
+    match = re.match(r"(?:dans|in)\s+(\d+)\s+(?:jours?|days?)", date_str)
+    if match:
+        days = int(match.group(1))
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(days=days)
+
+    # "dans X semaines" / "in X weeks"
+    match = re.match(r"(?:dans|in)\s+(\d+)\s+(?:semaines?|weeks?)", date_str)
+    if match:
+        weeks = int(match.group(1))
+        return now.replace(hour=9, minute=0, second=0) + datetime.timedelta(weeks=weeks)
+
+    # "dans X mois" / "in X months"
+    match = re.match(r"(?:dans|in)\s+(\d+)\s+(?:mois|months?)", date_str)
+    if match:
+        months = int(match.group(1))
+        target_month = now.month + months
+        target_year = now.year + (target_month - 1) // 12
+        target_month = ((target_month - 1) % 12) + 1
+        return now.replace(year=target_year, month=target_month, hour=9, minute=0, second=0)
+
+    # Weekday names: "lundi prochain", "mercredi", "next monday", etc.
+    weekday_map = {
+        "lundi": 0, "monday": 0,
+        "mardi": 1, "tuesday": 1,
+        "mercredi": 2, "wednesday": 2,
+        "jeudi": 3, "thursday": 3,
+        "vendredi": 4, "friday": 4,
+        "samedi": 5, "saturday": 5,
+        "dimanche": 6, "sunday": 6,
+    }
+
+    # Weekday names with optional modifiers
+    # Patterns: "lundi prochain à 15h30", "ce mercredi", "next friday at 2pm", "mardi dernier"
+    weekday_pattern = r"(?:ce\s+|le\s+|this\s+|next\s+|prochain\s+|dernier\s+|last\s+)?" \
+                      r"(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday)" \
+                      r"(?:\s+(?:prochain|next|dernier|last))?" \
+                      r"(?:\s+(?:à|at)\s+(\d{1,2})(?:h|:)?(\d{2})?)?"
+
+    match = re.match(weekday_pattern, date_str)
+    if match:
+        weekday_name, hour_str, minute_str = match.groups()
+        target_weekday = weekday_map[weekday_name]
+        current_weekday = now.weekday()
+
+        # Determine if we want "this" occurrence or "next"
+        is_next = "prochain" in date_str or "next" in date_str
+        is_last = "dernier" in date_str or "last" in date_str
+
+        if is_last:
+            # Go backwards to last occurrence
+            days_back = (current_weekday - target_weekday) % 7
+            if days_back == 0:
+                days_back = 7
+            target_date = now - datetime.timedelta(days=days_back)
+        else:
+            # Go forward
+            days_ahead = (target_weekday - current_weekday) % 7
+            if days_ahead == 0:
+                # Same day - if "prochain/next", go to next week
+                if is_next:
+                    days_ahead = 7
+            target_date = now + datetime.timedelta(days=days_ahead)
+
+        if hour_str:
+            hour = int(hour_str)
+            minute = int(minute_str) if minute_str else 0
+            return target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        else:
+            return target_date.replace(hour=9, minute=0, second=0, microsecond=0)
+
+    # Time only: "14h", "14h30", "2pm", "2:30pm" → today or tomorrow at that time
+    time_only_match = re.match(r"^(\d{1,2})(?:h|:)?(\d{2})?\s*(?:pm|am)?$", date_str)
+    if time_only_match:
+        hour_str, minute_str = time_only_match.groups()
+        hour = int(hour_str)
+        minute = int(minute_str) if minute_str else 0
+
+        # Handle PM/AM
+        if "pm" in date_str and hour < 12:
+            hour += 12
+        elif "am" in date_str and hour == 12:
+            hour = 0
+
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        # If time has already passed today, use tomorrow
+        if target < now:
+            target += datetime.timedelta(days=1)
+        return target
+
+    # ISO format with T (lowercased to 't' by line 82)
+    if "t" in date_str and ":" in date_str:
+        # fromisoformat needs uppercase T, so convert back
+        iso_str = date_str.replace("t", "T").replace("z", "Z")
+        if iso_str.endswith("Z"):
+            iso_str = iso_str[:-1] + "+00:00"
+        return datetime.datetime.fromisoformat(iso_str)
+
+    # Date + time with space
+    if " " in date_str and ":" in date_str:
+        return datetime.datetime.strptime(date_str, "%Y-%m-%d %H:%M")
+
+    # Date only → default to 09:00
+    return datetime.datetime.strptime(date_str, "%Y-%m-%d").replace(hour=9, minute=0)
+
+
+def _format_event(event: Dict) -> str:
+    """
+    Format a calendar event for display.
+
+    Why this format:
+    - Consistent output for the LLM to read
+    - Includes all relevant fields
+    - Handles missing fields gracefully
+    """
+    start = event.get("start", {}).get("dateTime") or event.get("start", {}).get("date", "")
+    end = event.get("end", {}).get("dateTime") or event.get("end", {}).get("date", "")
+
+    return (
+        f"- {event.get('summary', 'Sans titre')}\n"
+        f"  Début: {start}\n"
+        f"  Fin: {end}\n"
+        f"  Lieu: {event.get('location', 'Non spécifié')}\n"
+        f"  Description: {event.get('description', '')[:100]}..."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+async def calendar_list_events(
+    time_min: str = None,
+    time_max: str = None,
+    max_results: int = 10
+) -> str:
+    """
+    List upcoming events from the user's calendar.
+
+    Args:
+        time_min: Start of time range (ISO format or "demain", "dans 3 jours")
+        time_max: End of time range (optional)
+        max_results: Maximum number of events to return
+
+    Why async wrapper:
+    - Google API is sync, but our system is async
+    - We use the same pattern as web_search: wrap in asyncio.to_thread
+    - This keeps the event loop free
+    """
+
+
+    def _list():
+        service = _get_calendar_service()
+
+        # Default: from now to 30 days ahead
+        if time_min:
+            start = _parse_datetime(time_min).isoformat() + "Z"
+        else:
+            start = datetime.datetime.utcnow().isoformat() + "Z"
+
+        if time_max:
+            end = _parse_datetime(time_max).isoformat() + "Z"
+        else:
+            end = (datetime.datetime.utcnow() + datetime.timedelta(days=30)).isoformat() + "Z"
+
+        events_result = service.events().list(
+            calendarId="primary",
+            timeMin=start,
+            timeMax=end,
+            maxResults=max_results,
+            singleEvents=True,
+            orderBy="startTime"
+        ).execute()
+
+        events = events_result.get("items", [])
+
+        if not events:
+            return "Aucun événement trouvé dans cette période."
+
+        formatted = [_format_event(e) for e in events]
+        return f"Événements trouvés ({len(events)}):\n\n" + "\n\n".join(formatted)
+
+    try:
+        result = await asyncio.to_thread(_list)
+        logger.info(f"[CALENDAR] Listed {max_results} events")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] List failed: {e}")
+        return f"Erreur lors de la récupération des événements: {str(e)}"
+
+
+async def calendar_create_event(
+    summary: str,
+    start_time: str,
+    end_time: str = None,
+    description: str = "",
+    location: str = ""
+) -> str:
+    """
+    Create a new calendar event.
+
+    Args:
+        summary: Event title (required)
+        start_time: When the event starts (required)
+        end_time: When it ends (optional, defaults to 1 hour after start)
+        description: Event description
+        location: Event location
+
+    Why these parameters:
+    - summary + start_time are the minimum to create an event
+    - end_time defaults to 1 hour (most meetings are 1 hour)
+    - description can contain context from web_search results
+    - location is useful for conferences/meetings
+    """
+    
+
+    def _create():
+        service = _get_calendar_service()
+
+        start_dt = _parse_datetime(start_time)
+        if end_time:
+            end_dt = _parse_datetime(end_time)
+        else:
+            end_dt = start_dt + datetime.timedelta(hours=1)
+
+        event = {
+            "summary": summary,
+            "location": location,
+            "description": description,
+            "start": {
+                "dateTime": start_dt.isoformat(),
+                "timeZone": "Europe/Paris",
+            },
+            "end": {
+                "dateTime": end_dt.isoformat(),
+                "timeZone": "Europe/Paris",
+            },
+        }
+
+        created = service.events().insert(calendarId="primary", body=event).execute()
+        return f"Événement créé: {created.get('summary')}\nLien: {created.get('htmlLink')}"
+
+    try:
+        result = await asyncio.to_thread(_create)
+        logger.info(f"[CALENDAR] Created event: {summary}")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] Create failed: {e}")
+        return f"Erreur lors de la création de l'événement: {str(e)}"
+
+
+async def calendar_delete_event(
+    event_id: str = None,
+    summary: str = None,
+    time_min: str = None,
+    start_time: str = None,
+    **_extra,
+) -> str:
+    """
+    Delete a calendar event by ID, or by summary (auto-search).
+
+    If event_id is provided, delete directly.
+    If only summary is provided, search for a matching event and delete it.
+    time_min / start_time narrow the search window.
+    """
+
+    def _delete_by_id(eid: str):
+        service = _get_calendar_service()
+        service.events().delete(calendarId="primary", eventId=eid).execute()
+        return eid
+
+    def _find_and_delete(search_summary: str, date_hint: str = None):
+        service = _get_calendar_service()
+        now = datetime.datetime.utcnow()
+
+        if date_hint:
+            try:
+                start = _parse_datetime(date_hint)
+                t_min = start.replace(hour=0, minute=0, second=0).isoformat() + "Z"
+                t_max = (start.replace(hour=0, minute=0, second=0)
+                         + datetime.timedelta(days=1)).isoformat() + "Z"
+            except Exception:
+                t_min = now.isoformat() + "Z"
+                t_max = (now + datetime.timedelta(days=30)).isoformat() + "Z"
+        else:
+            t_min = now.isoformat() + "Z"
+            t_max = (now + datetime.timedelta(days=30)).isoformat() + "Z"
+
+        events_result = service.events().list(
+            calendarId="primary",
+            timeMin=t_min,
+            timeMax=t_max,
+            maxResults=10,
+            singleEvents=True,
+            orderBy="startTime",
+            q=search_summary,
+        ).execute()
+
+        events = events_result.get("items", [])
+        if not events:
+            return None, f"Aucun événement trouvé pour '{search_summary}'."
+
+        # Delete the first matching event
+        target = events[0]
+        eid = target["id"]
+        title = target.get("summary", "Sans titre")
+        service.events().delete(calendarId="primary", eventId=eid).execute()
+        return eid, f"Événement supprimé: {title} (ID: {eid})"
+
+    try:
+        if event_id:
+            eid = await asyncio.to_thread(_delete_by_id, event_id)
+            logger.info(f"[CALENDAR] Deleted event: {eid}")
+            return f"Événement supprimé (ID: {eid})"
+
+        if summary:
+            date_hint = time_min or start_time
+            eid, msg = await asyncio.to_thread(_find_and_delete, summary, date_hint)
+            if eid:
+                logger.info(f"[CALENDAR] Deleted event by summary '{summary}': {eid}")
+            else:
+                logger.warning(f"[CALENDAR] No event found for '{summary}'")
+            return msg
+
+        return "Erreur: il faut fournir un event_id ou un summary pour supprimer."
+
+    except Exception as e:
+        logger.error(f"[CALENDAR] Delete failed: {e}")
+        return f"Erreur lors de la suppression: {str(e)}"
+
+
+async def calendar_search_events(query: str, max_results: int = 10) -> str:
+    """
+    Search events by keyword.
+
+    Why this handler:
+    - "quand est ma réunion avec Pierre ?"
+    - Searches in event titles and descriptions
+    - Returns matching events in the next 30 days
+    """
+
+
+    def _search():
+        service = _get_calendar_service()
+
+        now = datetime.datetime.utcnow().isoformat() + "Z"
+        end = (datetime.datetime.utcnow() + datetime.timedelta(days=30)).isoformat() + "Z"
+
+        events_result = service.events().list(
+            calendarId="primary",
+            timeMin=now,
+            timeMax=end,
+            maxResults=max_results,
+            singleEvents=True,
+            orderBy="startTime",
+            q=query  # ← The search query
+        ).execute()
+
+        events = events_result.get("items", [])
+
+        if not events:
+            return f"Aucun événement trouvé pour '{query}'."
+
+        formatted = [_format_event(e) for e in events]
+        return f"Événements correspondant à '{query}':\n\n" + "\n\n".join(formatted)
+
+    try:
+        result = await asyncio.to_thread(_search)
+        logger.info(f"[CALENDAR] Search for: {query}")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] Search failed: {e}")
+        return f"Erreur lors de la recherche: {str(e)}"
+
+
+async def calendar_update_event(
+    summary: str,
+    start_time: str = None,
+    end_time: str = None,
+    description: str = None,
+    location: str = None,
+    **_extra,
+) -> str:
+    """
+    Update a calendar event found by summary.
+
+    Searches for the event by title, then patches the fields provided.
+    Only non-None fields are updated.
+    """
+
+    def _find_and_update():
+        service = _get_calendar_service()
+        now = datetime.datetime.utcnow()
+        t_min = now.isoformat() + "Z"
+        t_max = (now + datetime.timedelta(days=30)).isoformat() + "Z"
+
+        events_result = service.events().list(
+            calendarId="primary",
+            timeMin=t_min,
+            timeMax=t_max,
+            maxResults=10,
+            singleEvents=True,
+            orderBy="startTime",
+            q=summary,
+        ).execute()
+
+        events = events_result.get("items", [])
+        if not events:
+            return f"Aucun événement trouvé pour '{summary}'."
+
+        target = events[0]
+        event_id = target["id"]
+
+        # Build patch body with only provided fields
+        patch_body = {}
+        if start_time:
+            new_start = _parse_datetime(start_time)
+            patch_body["start"] = {
+                "dateTime": new_start.isoformat(),
+                "timeZone": "Europe/Paris",
+            }
+            if end_time:
+                new_end = _parse_datetime(end_time)
+            else:
+                new_end = new_start + datetime.timedelta(hours=1)
+            patch_body["end"] = {
+                "dateTime": new_end.isoformat(),
+                "timeZone": "Europe/Paris",
+            }
+        if description is not None:
+            patch_body["description"] = description
+        if location is not None:
+            patch_body["location"] = location
+
+        if not patch_body:
+            return f"Rien à modifier pour '{target.get('summary', summary)}'."
+
+        updated = service.events().patch(
+            calendarId="primary",
+            eventId=event_id,
+            body=patch_body,
+        ).execute()
+
+        title = updated.get("summary", summary)
+        new_start_str = updated.get("start", {}).get("dateTime", "")
+        return f"Événement modifié: {title}\nNouveau début: {new_start_str}\nLien: {updated.get('htmlLink', '')}"
+
+    try:
+        result = await asyncio.to_thread(_find_and_update)
+        logger.info(f"[CALENDAR] Updated event: {summary}")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] Update failed: {e}")
+        return f"Erreur lors de la modification: {str(e)}"
+
+
+# ---------------------------------------------------------------------------
+# Schemas
+# ---------------------------------------------------------------------------
+_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "time_min": {"type": "string", "description": "Start date (ISO or 'demain', 'dans 3 jours')"},
+        "time_max": {"type": "string", "description": "End date (optional)"},
+        "max_results": {"type": "integer", "description": "Max events to return (default 10)"}
+    },
+    "required": []
+}
+
+_CREATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string", "description": "Event title"},
+        "start_time": {"type": "string", "description": "Start time (ISO or relative)"},
+        "end_time": {"type": "string", "description": "End time (optional, defaults +1h)"},
+        "description": {"type": "string", "description": "Event description"},
+        "location": {"type": "string", "description": "Event location"}
+    },
+    "required": ["summary", "start_time"]
+}
+
+_DELETE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "event_id": {"type": "string", "description": "The event ID to delete (if known)"},
+        "summary": {"type": "string", "description": "Event title to search and delete"},
+        "time_min": {"type": "string", "description": "Date hint to narrow search (YYYY-MM-DD)"},
+        "start_time": {"type": "string", "description": "Start time hint (YYYY-MM-DD HH:MM)"},
+    },
+    "required": []
+}
+
+_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "description": "Search keywords"},
+        "max_results": {"type": "integer", "description": "Max results (default 10)"}
+    },
+    "required": ["query"]
+}
+
+_UPDATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string", "description": "Event title to find and update"},
+        "start_time": {"type": "string", "description": "New start time (YYYY-MM-DD HH:MM)"},
+        "end_time": {"type": "string", "description": "New end time (optional)"},
+        "description": {"type": "string", "description": "New description"},
+        "location": {"type": "string", "description": "New location"},
+    },
+    "required": ["summary"]
+}
+
+
+# ---------------------------------------------------------------------------
+# Registration
+# ---------------------------------------------------------------------------
+def setup_google_calendar():
+    """
+    Register all calendar tools on MCPServer.
+
+    Called by orchestrator.py at startup, same pattern as setup_web_search().
+
+    Why 5 handlers:
+    - list: "montre mon agenda de demain"
+    - create: "ajoute une réunion lundi à 14h"
+    - update: "modifier le temps de la réunion à 19h"
+    - delete: "annule mon rendez-vous"
+    - search: "quand est ma réunion avec Pierre ?"
+    """
+    server = get_mcp_server()
+
+    server.register_tool(
+        name="calendar_list",
+        description="List upcoming calendar events. Use when user asks to see their agenda.",
+        handler=calendar_list_events,
+        input_schema=_LIST_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_create",
+        description="Create a new calendar event. Use when user wants to add something to their agenda.",
+        handler=calendar_create_event,
+        input_schema=_CREATE_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_delete",
+        description="Delete a calendar event. Use when user wants to cancel/remove an event.",
+        handler=calendar_delete_event,
+        input_schema=_DELETE_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_update",
+        description="Update/modify an existing calendar event. Use when user wants to change time, location, or details.",
+        handler=calendar_update_event,
+        input_schema=_UPDATE_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_search",
+        description="Search calendar events by keyword. Use when user asks about a specific event.",
+        handler=calendar_search_events,
+        input_schema=_SEARCH_SCHEMA
+    )

@@ -13,3 +13,14 @@ ddgs>=9.0.0
 python-dotenv>=1.0.0
 pytest>=7.0.0
 pytest-asyncio>=0.21.0
+
+# Core (development uses mock implementations; install only as needed)
+#anthropic      # for Claude (optional)
+#openai         # for OpenAI GPT (optional)
+sentence-transformers  # real embeddings (optional)
+#chromadb       # optional vector DB
+python-dotenv  # load .env files in local dev
+
+# Supabase (only if using STROWGER_MODE=real)
+supabase>=2.0.0
+

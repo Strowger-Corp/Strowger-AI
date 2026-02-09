@@ -18,3 +18,17 @@ class AgentState(TypedDict):
     route_key: Optional[str]
     config: Dict[str, Any]
     mcp_client: Any
+    
+from typing import Dict, Any
+
+_state: Dict[str, Any] = {}
+
+
+def get_state():
+    return _state
+
+
+def set_state(key: str, value: Any):
+    _state[key] = value
+
+__all__ = ["get_state", "set_state"]

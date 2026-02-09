@@ -41,37 +41,10 @@ async def mcp_tool_node(state: AgentState) -> Dict[str, Any]:
         "needs_mcp_tools": False,
         "mcp_tools_needed": []
     }
-    tool_name = tool_call.get("name") or state.get("tool_name")
-    raw_args = tool_call.get("arguments")
-    tool_args = raw_args if isinstance(raw_args, dict) else {}
-    tool_call_id = tool_call.get("id", tool_name or "")
-    server_name = tool_call.get("server_name")
 
-    if not tool_name:
-        return {
-            "error": "Missing MCP tool name",
-            "needs_mcp_tools": False,
-            "mcp_tools_needed": []
-        }
 
-    try:
-        result = await mcp_client.call_tool(
-            tool_name=tool_name,
-            arguments=tool_args,
-            server_name=server_name
-        )
-        result_text = str(result)
-        tool_message = ToolMessage(content=result_text, tool_call_id=tool_call_id)
-        return {
-            "messages": messages + [tool_message],
-            "tool_result": result,
-            "needs_mcp_tools": False,
-            "mcp_tools_needed": []
-        }
-    except Exception as e:
-        logger.error(f"MCP tool execution failed for {tool_name}: {e}")
-        return {
-            "error": f"MCP tool execution failed: {str(e)}",
-            "needs_mcp_tools": False,
-            "mcp_tools_needed": []
-        }
+def fetch_history(mode: str = "mock", user_id: str = None, mock_data_path: str = None):
+    mcp = get_mcp_server(mode=mode, user_id=user_id, mock_data_path=mock_data_path)
+    return mcp.get_user_history()
+
+__all__ = ["fetch_history"]

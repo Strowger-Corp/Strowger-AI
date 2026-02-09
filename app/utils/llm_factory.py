@@ -3,6 +3,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain_google_genai import ChatGoogleGenerativeAI
+from config import get_llm_reasoner
 
 def get_llm(config: Dict[str, Any]) -> BaseChatModel:
     """
@@ -54,3 +55,10 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
             temperature=temperature,
             api_key=api_key
         )
+
+
+
+def get_llm(provider: str = None, mode: str = None):
+    return get_llm_reasoner(mode=mode, provider=provider)
+
+__all__ = ["get_llm"]

@@ -1,5 +1,6 @@
 from typing import List, Dict, Any
 import re
+from config import get_mcp_server
 
 def detect_mcp_tools_needed(content: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
@@ -76,3 +77,10 @@ def _auto_detect_tools(content: str) -> List[Dict[str, Any]]:
             })
     
     return tools
+
+
+
+def get_mcp(mode: str = None, user_id: str = None, mock_data_path: str = None):
+    return get_mcp_server(mode=mode, user_id=user_id, mock_data_path=mock_data_path)
+
+__all__ = ["get_mcp"]

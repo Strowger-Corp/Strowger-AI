@@ -1,0 +1,214 @@
+[
+  {
+    "id": "1",
+    "text": "Booked dentist appointment and prefer morning slots",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2025-12-01T09:00:00Z"
+  },
+  {
+    "id": "2",
+    "text": "Likes exploring new cafes and prefers coffee in the afternoon",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2025-12-05T15:00:00Z"
+  },
+  {
+    "id": "3",
+    "text": "Usually schedules workout sessions in the evening",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-01-10T18:00:00Z",
+    "feedback": {
+      "acted": 5,
+      "ignored": 0
+    }
+  },
+  {
+    "id": "4",
+    "text": "Scheduled a follow-up check-up and prefers evening slots",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-01-15T17:30:00Z"
+  },
+  {
+    "id": "5",
+    "text": "Enjoys trying out new recipes and prefers vegetarian options",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-01-17T10:00:00Z"
+  },
+  {
+    "id": "6",
+    "text": "Attends yoga classes twice a week in the morning",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-02-01T08:00:00Z"
+  },
+  {
+    "id": "7",
+    "text": "Booked a dental cleaning for early March",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-02-05T09:45:00Z"
+  },
+  {
+    "id": "8",
+    "text": "Prefers same-day coffee shop visits when working from home",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-02-10T12:30:00Z"
+  },
+  {
+    "id": "9",
+    "text": "Joins a running club every Wednesday evening",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-02-12T19:00:00Z"
+  },
+  {
+    "id": "10",
+    "text": "Scheduled an eye exam for next month and prefers afternoon times",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-02-15T14:00:00Z"
+  },
+  {
+    "id": "11",
+    "text": "Loves visiting new brunch spots on weekends",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-02-20T11:00:00Z"
+  },
+  {
+    "id": "12",
+    "text": "Goes for cycling sessions every Saturday morning",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-02-25T09:00:00Z"
+  },
+  {
+    "id": "13",
+    "text": "Booked a physiotherapy appointment for next week and prefers evenings",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-02-27T16:30:00Z"
+  },
+  {
+    "id": "14",
+    "text": "Enjoys cold brews during hot summer afternoons",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-03-05T15:30:00Z"
+  },
+  {
+    "id": "15",
+    "text": "Plans to start weight training on weekdays in the evening",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-03-10T18:00:00Z"
+  },
+  {
+    "id": "16",
+    "text": "Booked an annual health check-up for April",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-03-12T10:00:00Z"
+  },
+  {
+    "id": "17",
+    "text": "Loves visiting dessert cafes after lunch",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-03-15T13:00:00Z"
+  },
+  {
+    "id": "18",
+    "text": "Participates in a weekly swimming club every Tuesday evening",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-03-17T20:00:00Z"
+  },
+  {
+    "id": "19",
+    "text": "Booked a nutritionist appointment for late March and prefers mornings",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-03-20T09:15:00Z"
+  },
+  {
+    "id": "20",
+    "text": "Enjoys making homemade pizzas on Friday nights",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-03-25T19:30:00Z"
+  },
+  {
+    "id": "21",
+    "text": "Joins a dance class every Thursday evening",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-03-30T18:45:00Z"
+  },
+  {
+    "id": "22",
+    "text": "Scheduled a blood donation appointment for early April",
+    "tags": [
+      "health",
+      "appointment"
+    ],
+    "timestamp": "2026-03-31T10:30:00Z"
+  },
+  {
+    "id": "23",
+    "text": "Enjoys coffee shop hop in the afternoons on weekends",
+    "tags": [
+      "food",
+      "preference"
+    ],
+    "timestamp": "2026-04-03T15:00:00Z"
+  },
+  {
+    "id": "24",
+    "text": "Plans to run a marathon in the evenings after work",
+    "tags": [
+      "fitness"
+    ],
+    "timestamp": "2026-04-05T19:00:00Z"
+  }
+]

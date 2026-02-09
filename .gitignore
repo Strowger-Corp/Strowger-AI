@@ -36,3 +36,8 @@ venv.bak/
 
 .DS_Store
 *.log
+tools/
+# Local scratch docs
+doc.txt
+manual_test_report.txt
+manual_test_report.txt

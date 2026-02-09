@@ -5,9 +5,10 @@ def load_config() -> Dict[str, Any]:
     return {
         "llm": {
             "provider": os.getenv("LLM_PROVIDER", "openai"),
-            "model": os.getenv("LLM_MODEL", "gpt-4"),
-            "temperature": float(os.getenv("LLM_TEMPERATURE", "0.7")),
-            "api_key": os.getenv("LLM_API_KEY")
+            "model": os.getenv("LLM_MODEL", "llama3.1:8b"),
+            "temperature": float(os.getenv("LLM_TEMPERATURE", "0.2")),
+            "api_key": os.getenv("LLM_API_KEY"),
+            "base_url": os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
         },
         "mcp": {
             "servers": {

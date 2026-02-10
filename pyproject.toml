@@ -1,0 +1,41 @@
+[tool.poetry]
+name = "Strwoger AI Assistant"
+version = "0.0.1"
+description = "An AI personal assistant"
+authors = ["Rayen Khadraoui <rayen.khadraoui@strowger.fr>"]
+
+packages = [
+    { include = "app" }  
+]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+langgraph = ">=0.2.0"
+langchain = ">=0.3.0"
+langchain-core = ">=0.3.0"
+langchain-openai = ">=0.2.0"
+langchain-anthropic = ">=0.2.0"
+langchain-google-genai = ">=2.0.0"
+fastapi = ">=0.115.0"
+uvicorn = { version = ">=0.30.0", extras = ["standard"] }
+websockets = ">=13.0"
+mcp = ">=1.0.0"
+python-dotenv = ">=1.0.0"
+supabase = ">=2.0.0"
+
+# LLM Providers (Required for REAL mode)
+anthropic = ">=0.78.0"
+openai = ">=1.0.0"
+
+# Embeddings & Vector Store (Required for REAL embedding mode)
+sentence-transformers = ">=5.0.0"
+chromadb = ">=0.4.0"
+
+# Development dependencies can go under dev-dependencies
+[tool.poetry.dev-dependencies]
+pytest = "*"
+pytest-asyncio = "*"
+
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"

@@ -75,7 +75,7 @@ class SupabaseMCPServer:
             from supabase import create_client
         except ImportError:
             raise ImportError("supabase required. Install with: pip install supabase")
-        
+
         self.client = create_client(url, key)
         self.user_id = user_id
 

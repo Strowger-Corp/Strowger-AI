@@ -77,7 +77,8 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
 
     # Skip api_key check for ollama (local, no key needed)
     provider = str(llm_config.get("provider", "openai")).lower()
-    if provider != "ollama" and not llm_config.get("api_key"):
+    # Ollama and Bedrock don't require API keys (Bedrock uses boto3 credentials from env)
+    if provider not in ("ollama", "bedrock") and not llm_config.get("api_key"):
         return {"error": "Missing LLM_API_KEY in configuration"}
 
     llm = get_llm_with_fallback(llm_config)

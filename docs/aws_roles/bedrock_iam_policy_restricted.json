@@ -1,0 +1,75 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BedrockSpecificModelsOnly",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-5-sonnet-*",
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-5-haiku-*",
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-*",
+        "arn:aws:bedrock:*::foundation-model/amazon.titan-text-*",
+        "arn:aws:bedrock:*::foundation-model/amazon.titan-embed-*",
+        "arn:aws:bedrock:*::foundation-model/meta.llama3-*",
+        "arn:aws:bedrock:*::foundation-model/cohere.command-*",
+        "arn:aws:bedrock:*::foundation-model/cohere.embed-*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": [
+            "us-east-1"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "BedrockInferenceProfilesAccess",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-3-5-sonnet-*",
+        "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-3-5-haiku-*",
+        "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-3-*",
+        "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-sonnet-*",
+        "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-haiku-*",
+        "arn:aws:bedrock:*:*:inference-profile/global.anthropic.claude-*",
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-5-sonnet-*",
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-5-haiku-*",
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-*"
+      ]
+    },
+    {
+      "Sid": "BedrockModelDiscoveryReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:ListFoundationModels",
+        "bedrock:GetFoundationModel",
+        "bedrock:ListInferenceProfiles",
+        "bedrock:GetInferenceProfile"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyExpensiveModels",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-3-opus-*",
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-*-opus-*",
+        "arn:aws:bedrock:*:*:inference-profile/*opus*",
+        "arn:aws:bedrock:*::foundation-model/meta.llama3-1-405b-*",
+        "arn:aws:bedrock:*::foundation-model/ai21.j2-ultra-*"
+      ]
+    }
+  ]
+}

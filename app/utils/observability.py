@@ -35,7 +35,7 @@ def observe_node(node_name: str):
         @wraps(func)
         async def wrapper(state: Dict[str, Any], *args, **kwargs):
             start_time = time.time()
-            session_id = state.get("session_id", "unknown")
+            session_id = state.get("session_id") or "unknown"
             context = state.get("context", {})
 
             # Extract context info for logging

@@ -57,8 +57,24 @@ class ToolRegistry:
         # Also register in global registry for compatibility
         _TOOL_REGISTRY[name] = handler
 
+    def get_all_tools(self) -> Dict[str, Dict[str, Any]]:
+        """Return all registered custom tools."""
+        return self._custom_tools
+
+    async def execute_tool(self, name: str, arguments: Dict[str, Any] = None) -> Any:
+        """Execute a registered custom tool by name."""
+        if name not in self._custom_tools:
+            raise ValueError(f"Tool '{name}' not found in registry")
+        handler = self._custom_tools[name]["handler"]
+        import asyncio
+        if asyncio.iscoroutinefunction(handler):
+            return await handler(**(arguments or {}))
+        return handler(**(arguments or {}))
+
     def call_tool(self, tool_name, **kwargs):
-        """Legacy helper to call a tool from the global functional registry."""
+        """
+        Helper method to call a tool by name using the global registry.
+        """
         func = _TOOL_REGISTRY.get(tool_name)
         if func:
             return func(**kwargs)

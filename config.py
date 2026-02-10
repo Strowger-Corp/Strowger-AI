@@ -11,7 +11,13 @@ def load_config() -> Dict[str, Any]:
             "model": os.getenv("LLM_MODEL", "gemini-2.5-flash"),
             "temperature": float(os.getenv("LLM_TEMPERATURE", "0.7")),
             "api_key": os.getenv("LLM_API_KEY"),
-            "base_url": os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+            "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
+            "fallback": {
+                "provider": os.getenv("LLM_FALLBACK_PROVIDER", "ollama"),
+                "model": os.getenv("LLM_FALLBACK_MODEL", "llama3.2"),
+                "temperature": float(os.getenv("LLM_FALLBACK_TEMPERATURE", "0.7")),
+                "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+            } if os.getenv("LLM_FALLBACK_PROVIDER") else None
         },
         "mcp": {
             "servers": {

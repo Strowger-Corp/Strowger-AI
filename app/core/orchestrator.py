@@ -13,17 +13,12 @@ from app.utils.logger import get_logger
 from app.utils.state import AgentState
 from app.services.mcp.client import MCPClient
 from app.services.mcp.server import MCPServer, set_mcp_server
+from app.services.mcp.google_calendar import setup_google_calendar
 from typing import Any, List, Dict, Optional
-from dataclasses import dataclass, field
-from datetime import datetime
-from enum import Enum
-
-from app.core.recommender import PersonalHistoryRecommender
-from app.utils.config import get_mcp_server, get_llm_reasoner, get_embedder, get_vector_store
 
 logger = get_logger(__name__)
 
-
+_orchestrator_instance = None
 
 class Orchestrator:
     def __init__(self, config: dict = None):
@@ -33,7 +28,7 @@ class Orchestrator:
         set_mcp_server(self.mcp_server)   # publish as the singleton for all nodes
         self.graph = self._build_graph()
         setup_web_search()                # registers tools on the singleton MCPServer
-
+        setup_google_calendar()
     
     def _build_graph(self) -> StateGraph:
         """
@@ -178,13 +173,13 @@ class Orchestrator:
         }
         return self.graph.astream(initial_state)
 
-
-# Try to import LangGraph, but gracefully fall back if not available
-try:
-    from langgraph.graph import StateGraph, END
-    LANGGRAPH_AVAILABLE = True
-except ImportError:
-    LANGGRAPH_AVAILABLE = False
+def get_orchestrator_instance() -> Orchestrator:
+    global _orchestrator_instance
+    if _orchestrator_instance is None:
+        from config import load_config
+        config = load_config()
+        _orchestrator_instance = Orchestrator(config)
+    return _orchestrator_instance
 
 
 # ============================================================================
@@ -205,28 +200,31 @@ def run_workflow(
     vector_store_mode: str = "mock",
 ) -> List[Dict[str, Any]]:
     """Legacy orchestrator combining MCP, recommender, embeddings, and LLM.
-    
+
     Steps:
     - retrieve history from MCP server (real Supabase or mock)
     - get recommendations (using embeddings or tokens)
     - optionally generate LLM reasoning for each recommendation
     - return formatted results
-    
-    Note: For advanced workflows, use LangGraphOrchestrator instead.
+
+    Note: For advanced workflows, use Orchestrator instead.
     """
+    from app.core.recommender import PersonalHistoryRecommender
+    from app.utils.config import get_mcp_server, get_llm_reasoner, get_embedder, get_vector_store
+
     # Step 1: Retrieve history from MCP server
     mcp = get_mcp_server(mode=mode, user_id=user_id, mock_data_path=mock_data_path)
     history = mcp.get_user_history()
-    
+
     # Step 2: Set up recommender with optional embeddings
     vector_store = None
     if enable_embeddings:
         embedder = get_embedder(mode=embedding_mode)
         vector_store = get_vector_store(embedder, mode=vector_store_mode)
-    
+
     recommender = PersonalHistoryRecommender(history, vector_store=vector_store)
     recs = recommender.recommend(context, top_k=top_k, use_embeddings=enable_embeddings)
-    
+
     # Step 3: Optionally add LLM reasoning
     if enable_reasoning:
         llm = get_llm_reasoner(mode=llm_mode, provider=llm_provider)
@@ -237,237 +235,8 @@ def run_workflow(
                 score=rec.get("_score", 0)
             )
             rec["reasoning"] = reasoning
-    
+
     return recs
 
 
-# ============================================================================
-# NEW LANGGRAPH INTERFACE (Advanced)
-# ============================================================================
-
-if LANGGRAPH_AVAILABLE:
-    
-    class QueryType(Enum):
-        """Query classification for routing."""
-        RECOMMENDATION = "recommendation"
-        SEARCH = "search"
-        CLARIFICATION = "clarification"
-    
-    @dataclass
-    class GraphState:
-        """State object for LangGraph workflow."""
-        # Input
-        query: str
-        user_id: str = "default"
-        
-        # Configuration
-        top_k: int = 5
-        use_embeddings: bool = True
-        use_feedback: bool = True
-        use_reasoning: bool = True
-        retrieval_method: str = "hybrid"
-        
-        # Processing state
-        query_type: Optional[QueryType] = None
-        
-        # Results
-        retrieved_items: List[Dict[str, Any]] = field(default_factory=list)
-        ranked_items: List[Dict[str, Any]] = field(default_factory=list)
-        reasoning_results: List[Dict[str, Any]] = field(default_factory=list)
-        
-        # Metadata
-        metadata: Dict[str, Any] = field(default_factory=dict)
-        started_at: Optional[datetime] = None
-        completed_at: Optional[datetime] = None
-        errors: List[str] = field(default_factory=list)
-    
-    class LangGraphOrchestrator:
-        """LangGraph-based orchestrator for RAG + Recommendations."""
-        
-        def __init__(
-            self,
-            rag_retriever=None,
-            rag_ranker=None,
-            rag_augmenter=None,
-            llm_reasoner=None,
-        ):
-            """Initialize with RAG components."""
-            self.rag_retriever = rag_retriever
-            self.rag_ranker = rag_ranker
-            self.rag_augmenter = rag_augmenter
-            self.llm_reasoner = llm_reasoner
-            self.graph = self._build_graph()
-        
-        def _build_graph(self):
-            """Build LangGraph workflow."""
-            workflow = StateGraph(GraphState)
-            
-            workflow.add_node("preprocess", self._node_preprocess)
-            workflow.add_node("retrieve", self._node_retrieve)
-            workflow.add_node("rank", self._node_rank)
-            workflow.add_node("reason", self._node_reason)
-            workflow.add_node("finalize", self._node_finalize)
-            
-            workflow.add_edge("preprocess", "retrieve")
-            workflow.add_edge("retrieve", "rank")
-            workflow.add_edge("rank", "reason")
-            workflow.add_edge("reason", "finalize")
-            workflow.add_edge("finalize", END)
-            
-            workflow.set_entry_point("preprocess")
-            
-            return workflow.compile()
-        
-        def _node_preprocess(self, state: GraphState) -> GraphState:
-            """Preprocess query."""
-            state.started_at = datetime.now()
-            try:
-                if "search" in state.query.lower():
-                    state.query_type = QueryType.SEARCH
-                elif "?" in state.query:
-                    state.query_type = QueryType.CLARIFICATION
-                else:
-                    state.query_type = QueryType.RECOMMENDATION
-                state.metadata["query_type"] = state.query_type.value
-            except Exception as e:
-                state.errors.append(f"Preprocessing error: {str(e)}")
-            return state
-        
-        def _node_retrieve(self, state: GraphState) -> GraphState:
-            """Retrieve relevant items."""
-            if not self.rag_retriever:
-                state.errors.append("RAG retriever not configured")
-                return state
-            
-            try:
-                from app.core.rag import RAGContext
-                context = RAGContext(
-                    query=state.query,
-                    top_k=state.top_k * 2,
-                    use_embeddings=state.use_embeddings,
-                    use_feedback=state.use_feedback,
-                    user_id=state.user_id,
-                )
-                results = self.rag_retriever.retrieve(context, method=state.retrieval_method)
-                state.retrieved_items = [
-                    {
-                        "id": r.item_id,
-                        "text": r.text,
-                        "score": r.score,
-                        "tags": r.tags,
-                        "metadata": r.metadata
-                    }
-                    for r in results
-                ]
-                state.metadata["retrieved_count"] = len(state.retrieved_items)
-            except Exception as e:
-                state.errors.append(f"Retrieval error: {str(e)}")
-            
-            return state
-        
-        def _node_rank(self, state: GraphState) -> GraphState:
-            """Rank retrieved items."""
-            if not state.retrieved_items or not self.rag_ranker:
-                state.ranked_items = state.retrieved_items[:state.top_k]
-                return state
-            
-            try:
-                from app.core.rag import RetrievalResult
-                results = [
-                    RetrievalResult(
-                        item_id=item["id"],
-                        text=item["text"],
-                        score=item["score"],
-                        retrieval_score=item["score"],
-                        rank_score=item["score"],
-                        recency=0.5,
-                        feedback_score=0.5,
-                        tags=item.get("tags", []),
-                        metadata=item.get("metadata")
-                    )
-                    for item in state.retrieved_items
-                ]
-                ranked = self.rag_ranker.rank_by_relevance(results)
-                ranked = self.rag_ranker.rank_with_diversity(ranked, state.top_k)
-                state.ranked_items = [
-                    {
-                        "id": r.item_id,
-                        "text": r.text,
-                        "score": r.score,
-                        "tags": r.tags,
-                        "metadata": r.metadata
-                    }
-                    for r in ranked
-                ]
-                state.metadata["ranked_count"] = len(state.ranked_items)
-            except Exception as e:
-                state.errors.append(f"Ranking error: {str(e)}")
-                state.ranked_items = state.retrieved_items[:state.top_k]
-            
-            return state
-        
-        def _node_reason(self, state: GraphState) -> GraphState:
-            """Add LLM reasoning."""
-            if not state.use_reasoning or not self.llm_reasoner:
-                state.reasoning_results = state.ranked_items
-                return state
-            
-            try:
-                from app.core.rag import RetrievalResult
-                results = [
-                    RetrievalResult(
-                        item_id=item["id"],
-                        text=item["text"],
-                        score=item["score"],
-                        retrieval_score=item["score"],
-                        rank_score=item["score"],
-                        recency=0.5,
-                        feedback_score=0.5,
-                        tags=item.get("tags", []),
-                        metadata=item.get("metadata")
-                    )
-                    for item in state.ranked_items
-                ]
-                if self.rag_augmenter:
-                    augmented = self.rag_augmenter.augment_with_reasoning(results, state.query)
-                    state.reasoning_results = augmented
-                else:
-                    state.reasoning_results = state.ranked_items
-                state.metadata["reasoning_applied"] = True
-            except Exception as e:
-                state.errors.append(f"Reasoning error: {str(e)}")
-                state.reasoning_results = state.ranked_items
-            
-            return state
-        
-        def _node_finalize(self, state: GraphState) -> GraphState:
-            """Finalize results."""
-            state.completed_at = datetime.now()
-            if state.started_at:
-                duration = (state.completed_at - state.started_at).total_seconds()
-                state.metadata["duration_seconds"] = duration
-            return state
-        
-        def run(self, query: str, user_id: str = "default", **kwargs) -> Dict[str, Any]:
-            """Execute workflow."""
-            state = GraphState(
-                query=query,
-                user_id=user_id,
-                top_k=kwargs.get("top_k", 5),
-                use_embeddings=kwargs.get("use_embeddings", True),
-                use_feedback=kwargs.get("use_feedback", True),
-                use_reasoning=kwargs.get("use_reasoning", True),
-                retrieval_method=kwargs.get("retrieval_method", "hybrid"),
-            )
-            final_state = self.graph.invoke(state)
-            return {
-                "query": final_state.query,
-                "results": final_state.reasoning_results,
-                "metadata": final_state.metadata,
-                "errors": final_state.errors,
-            }
-
-
-__all__ = ["run_workflow"]
-if LANGGRAPH_AVAILABLE:
-    __all__.extend(["LangGraphOrchestrator", "GraphState", "QueryType"])
+__all__ = ["Orchestrator", "run_workflow", "get_orchestrator_instance"]

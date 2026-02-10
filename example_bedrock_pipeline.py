@@ -2,6 +2,7 @@
 """
 Example: Using AWS Bedrock Claude 3.5 Sonnet in LangGraph Pipeline
 Developer: dev-rayen
+Note: Claude models require activation via AWS Console use case form
 """
 import asyncio
 from dotenv import load_dotenv
@@ -24,7 +25,7 @@ async def example_1_simple_query():
     config = {
         "llm": {
             "provider": "bedrock",
-            "model": "claude-3.5-sonnet",  # Automatically maps to inference profile
+            "model": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
             "temperature": 0.7,
             "max_tokens": 1024
         }
@@ -54,7 +55,7 @@ async def example_2_with_web_search():
     config = {
         "llm": {
             "provider": "bedrock",
-            "model": "claude-3.5-sonnet",
+            "model": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
             "temperature": 0.7
         },
         "mcp": {
@@ -87,7 +88,7 @@ async def example_3_streaming():
     config = {
         "llm": {
             "provider": "bedrock",
-            "model": "claude-3.5-sonnet",
+            "model": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
             "temperature": 0.8
         }
     }
@@ -117,12 +118,12 @@ async def example_4_different_models():
 
     query = "Explain Python list comprehensions in one sentence."
 
-    # Test with Claude 3.5 Sonnet (powerful, more expensive)
-    print("\n--- Claude 3.5 Sonnet (Powerful) ---")
+    # Test with Claude 3.5 Sonnet (Powerful)
+    print("\n--- Claude 3.5 Sonnet (Most capable) ---")
     config_sonnet = {
         "llm": {
             "provider": "bedrock",
-            "model": "claude-3.5-sonnet",
+            "model": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
             "temperature": 0.7
         }
     }
@@ -132,14 +133,14 @@ async def example_4_different_models():
         "session_id": "comparison-sonnet"
     })
     print(f"Response: {result_sonnet['response']}")
-    print("Cost: ~$0.003 per 1K input tokens, $0.015 per 1K output tokens")
+    print("Cost: ~$0.003/1K input, $0.015/1K output")
 
-    # Test with Claude 3.5 Haiku (fast, cheaper)
-    print("\n--- Claude 3.5 Haiku (Fast & Cheap) ---")
+    # Test with Claude 3.5 Haiku (Faster & cheaper)
+    print("\n--- Claude 3.5 Haiku (Fast & economical) ---")
     config_haiku = {
         "llm": {
             "provider": "bedrock",
-            "model": "claude-3.5-haiku",
+            "model": "us.anthropic.claude-3-5-haiku-20241022-v2:0",
             "temperature": 0.7
         }
     }
@@ -149,9 +150,9 @@ async def example_4_different_models():
         "session_id": "comparison-haiku"
     })
     print(f"Response: {result_haiku['response']}")
-    print("Cost: ~$0.001 per 1K input tokens, $0.005 per 1K output tokens")
+    print("Cost: ~$0.001/1K input, $0.005/1K output")
 
-    print("\n💡 Tip: Use Haiku for simple tasks, Sonnet for complex reasoning")
+    print("\n💡 Tip: Use Sonnet for complex tasks, Haiku for simple/fast responses")
     print("✅ Example 4 complete!\n")
 
 
@@ -164,7 +165,7 @@ async def example_5_custom_model_id():
     config = {
         "llm": {
             "provider": "bedrock",
-            # Use exact inference profile ID instead of shorthand
+            # Use exact inference profile ID
             "model": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
             "temperature": 0.3,  # Lower temperature for factual responses
             "max_tokens": 500
@@ -191,6 +192,7 @@ async def main():
     print("\n" + "=" * 70)
     print("AWS BEDROCK + LANGGRAPH PIPELINE EXAMPLES")
     print("Developer: dev-rayen")
+    print("Using: Claude 3.5 Sonnet (requires activation via AWS Console)")
     print("=" * 70)
     print()
 
@@ -209,13 +211,13 @@ async def main():
         print()
         print("Configuration Summary:")
         print("  Provider: bedrock")
-        print("  Model: claude-3.5-sonnet (→ us.anthropic.claude-3-5-sonnet-20241022-v2:0)")
+        print("  Model: us.anthropic.claude-3-5-sonnet-20241022-v2:0")
         print("  Region: us-east-1 (from .env)")
         print("  Credentials: AWS_ACCESS_KEY_ID from .env")
         print()
         print("💡 Tips:")
-        print("  - Use 'claude-3.5-sonnet' for complex reasoning tasks")
-        print("  - Use 'claude-3.5-haiku' for faster, cheaper responses")
+        print("  - Use 'claude-3-5-sonnet' for complex reasoning tasks")
+        print("  - Use 'claude-3-5-haiku' for faster, cheaper responses")
         print("  - Use 'claude-sonnet-4' for latest model (if available)")
         print("  - Set temperature=0.3 for factual, temperature=0.8 for creative")
         print()
@@ -224,10 +226,10 @@ async def main():
         print(f"\n❌ Error: {e}")
         print("\nTroubleshooting:")
         print("1. Ensure .env file has AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION")
-        print("2. Submit Anthropic use case form: https://us-east-1.console.aws.amazon.com/bedrock/home#/models")
+        print("2. Submit Anthropic use case form: https://console.aws.amazon.com/bedrock/home#/models")
         print("3. Wait 15 minutes after submitting form")
         print("4. Verify IAM permissions allow bedrock:InvokeModel")
-        print("5. Check quick_bedrock_test.py works first")
+        print("5. Run verify_bedrock_permissions.py to check permissions")
 
 
 if __name__ == "__main__":

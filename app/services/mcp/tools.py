@@ -45,36 +45,17 @@ class ToolRegistry:
     """
     def __init__(self, mode=None):
         self.mode = mode or MODE
-        self._tools: Dict[str, Dict[str, Any]] = {}
+        self._custom_tools: Dict[str, Dict[str, Any]] = {}
 
-    def register_tool(self, name: str, description: str, handler: Callable, input_schema: Dict[str, Any] = None):
+    def register_tool(self, name: str, description: str, handler: callable, input_schema: Dict[str, Any] = None):
         """Register a custom tool dynamically."""
-        self._tools[name] = {
+        self._custom_tools[name] = {
             "description": description,
             "handler": handler,
-            "input_schema": input_schema or {},
+            "input_schema": input_schema or {}
         }
         # Also register in global registry for compatibility
         _TOOL_REGISTRY[name] = handler
-
-    def get_all_tools(self) -> Dict[str, Dict[str, Any]]:
-        """Return all registered tools."""
-        return self._tools
-
-    def get_tool(self, name: str) -> Optional[Dict[str, Any]]:
-        """Get a single tool by name."""
-        return self._tools.get(name)
-
-    async def execute_tool(self, name: str, arguments: Dict[str, Any]) -> Any:
-        """Execute a registered tool by name."""
-        tool = self._tools.get(name)
-        if not tool:
-            raise ValueError(f"Tool '{name}' not found")
-        handler = tool["handler"]
-        import asyncio
-        if asyncio.iscoroutinefunction(handler):
-            return await handler(**arguments)
-        return handler(**arguments)
 
     def call_tool(self, tool_name, **kwargs):
         """Legacy helper to call a tool from the global functional registry."""

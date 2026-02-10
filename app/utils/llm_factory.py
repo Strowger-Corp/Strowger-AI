@@ -3,11 +3,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_ollama import ChatOllama
-from app.utils.logger import get_logger
-
-logger = get_logger(__name__)
-
+from langchain_aws import ChatBedrock
 
 def get_llm(config: Dict[str, Any]) -> BaseChatModel:
     """
@@ -43,7 +39,35 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
         return ChatOllama(
             model=model,
             temperature=temperature,
-            base_url=base_url
+        )
+    elif provider == "bedrock":
+        # AWS Bedrock provider - uses boto3 credentials from .env
+        # Model should be inference profile ID (e.g., "us.anthropic.claude-3-5-sonnet-20241022-v2:0")
+        import os
+        region = config.get("region", os.getenv("AWS_REGION", "us-east-1"))
+
+        # Use inference profile ID if model starts with "us." or "global."
+        # Otherwise, assume it's a model ID and convert it
+        model_id = model
+        if not model_id.startswith("us.") and not model_id.startswith("global."):
+            # Map common model names to inference profile IDs
+            model_mapping = {
+                "claude-3.5-sonnet": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
+                "claude-3.5-haiku": "us.anthropic.claude-3-5-haiku-20241022-v1:0",
+                "claude-3-sonnet": "us.anthropic.claude-3-sonnet-20240229-v1:0",
+                "claude-3-haiku": "us.anthropic.claude-3-haiku-20240307-v1:0",
+                "claude-sonnet-4": "us.anthropic.claude-sonnet-4-20250514-v1:0",
+                "claude-sonnet-4.5": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            }
+            model_id = model_mapping.get(model, model)
+
+        return ChatBedrock(
+            model_id=model_id,
+            region_name=region,
+            model_kwargs={
+                "temperature": temperature,
+                "max_tokens": config.get("max_tokens", 4096)
+            }
         )
     else:
         return ChatOpenAI(
@@ -53,58 +77,4 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
         )
 
 
-def get_llm_with_fallback(config: Dict[str, Any]) -> BaseChatModel:
-    """
-    Get LLM with automatic fallback support.
-
-    If fallback config is provided, returns a FallbackLLM wrapper that
-    automatically switches to fallback on quota/rate limit errors.
-    """
-    fallback_config = config.get("fallback")
-    primary_llm = get_llm(config)
-
-    if not fallback_config:
-        return primary_llm
-
-    fallback_llm = get_llm(fallback_config)
-    return FallbackLLM(primary_llm, fallback_llm, config.get("provider", "unknown"))
-
-
-class FallbackLLM(BaseChatModel):
-    """LLM wrapper that falls back to secondary LLM on quota/rate errors."""
-    primary: BaseChatModel
-    fallback: BaseChatModel
-    primary_name: str
-
-    def __init__(self, primary: BaseChatModel, fallback: BaseChatModel, primary_name: str):
-        super().__init__(primary=primary, fallback=fallback, primary_name=primary_name)
-
-    @property
-    def _llm_type(self) -> str:
-        return "fallback_llm"
-
-    def _is_quota_error(self, error: Exception) -> bool:
-        error_str = str(error).lower()
-        quota_indicators = [
-            "quota", "rate limit", "rate_limit", "ratelimit",
-            "too many requests", "429", "resource exhausted", "resourceexhausted",
-        ]
-        return any(indicator in error_str for indicator in quota_indicators)
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        try:
-            return self.primary._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
-        except Exception as e:
-            if self._is_quota_error(e):
-                logger.warning(f"[FALLBACK] {self.primary_name} quota exceeded, switching to fallback: {e}")
-                return self.fallback._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
-            raise
-
-    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
-        try:
-            return await self.primary._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
-        except Exception as e:
-            if self._is_quota_error(e):
-                logger.warning(f"[FALLBACK] {self.primary_name} quota exceeded, switching to fallback: {e}")
-                return await self.fallback._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
-            raise
+__all__ = ["get_llm"]

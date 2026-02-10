@@ -9,72 +9,65 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
     """
     Factory function to create LLM instances.
 
-    Supported providers: openai, anthropic, google, ollama.
+    Supported providers:
+    - bedrock
+    - openai
+    - anthropic
+    - google
     """
     provider = config.get("provider", "openai").lower()
-    model = config.get("model", "gpt-4")
-    temperature = config.get("temperature", 0.7)
+    model = config.get("model", "claude-3.5-sonnet")
+    temperature = float(config.get("temperature", 0.7))
     api_key = config.get("api_key")
 
-    if provider == "openai":
-        return ChatOpenAI(
-            model=model,
-            temperature=temperature,
-            api_key=api_key
-        )
-    elif provider == "anthropic":
-        return ChatAnthropic(
-            model=model,
-            temperature=temperature,
-            api_key=api_key
-        )
-    elif provider == "google":
-        return ChatGoogleGenerativeAI(
-            model=model,
-            temperature=temperature,
-            google_api_key=api_key
-        )
-    elif provider == "ollama":
-        base_url = config.get("base_url", "http://localhost:11434")
-        return ChatOllama(
-            model=model,
-            temperature=temperature,
-        )
-    elif provider == "bedrock":
-        # AWS Bedrock provider - uses boto3 credentials from .env
-        # Model should be inference profile ID (e.g., "us.anthropic.claude-3-5-sonnet-20241022-v2:0")
+    if provider == "bedrock":
         import os
         region = config.get("region", os.getenv("AWS_REGION", "us-east-1"))
+        max_tokens = int(config.get("max_tokens", 4096))
 
-        # Use inference profile ID if model starts with "us." or "global."
-        # Otherwise, assume it's a model ID and convert it
+        # Allow common names -> inference profile IDs when needed
         model_id = model
         if not model_id.startswith("us.") and not model_id.startswith("global."):
-            # Map common model names to inference profile IDs
             model_mapping = {
                 "claude-3.5-sonnet": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
                 "claude-3.5-haiku": "us.anthropic.claude-3-5-haiku-20241022-v1:0",
                 "claude-3-sonnet": "us.anthropic.claude-3-sonnet-20240229-v1:0",
                 "claude-3-haiku": "us.anthropic.claude-3-haiku-20240307-v1:0",
-                "claude-sonnet-4": "us.anthropic.claude-sonnet-4-20250514-v1:0",
-                "claude-sonnet-4.5": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
             }
             model_id = model_mapping.get(model, model)
 
         return ChatBedrock(
             model_id=model_id,
             region_name=region,
-            model_kwargs={
-                "temperature": temperature,
-                "max_tokens": config.get("max_tokens", 4096)
-            }
+            model_kwargs={"temperature": temperature, "max_tokens": max_tokens},
         )
-    else:
-        return ChatOpenAI(
-            model=model,
-            temperature=temperature,
-            api_key=api_key
+
+    if provider == "openai":
+        return ChatOpenAI(model=model, temperature=temperature, api_key=api_key)
+
+    if provider == "anthropic":
+        return ChatAnthropic(model=model, temperature=temperature, api_key=api_key)
+
+    if provider == "google":
+        return ChatGoogleGenerativeAI(model=model, temperature=temperature, google_api_key=api_key)
+
+    # Default fallback
+    return ChatOpenAI(model=model, temperature=temperature, api_key=api_key)
+
+
+def get_llm_with_fallback(config: Dict[str, Any]) -> BaseChatModel:
+    """
+    API expected by decision.py/response.py.
+    Since the team uses Bedrock, we keep behavior simple and explicit.
+    """
+    try:
+        return get_llm(config or {})
+    except Exception as e:
+        provider = (config or {}).get("provider", "bedrock")
+        raise RuntimeError(
+            f"Failed to initialize LLM provider '{provider}'. "
+            f"Check AWS creds/region/model_id and installed deps. Original error: {e}"
         )
 
 
-__all__ = ["get_llm"]
+__all__ = ["get_llm", "get_llm_with_fallback"]

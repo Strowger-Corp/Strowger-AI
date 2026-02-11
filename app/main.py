@@ -6,6 +6,8 @@ from app.api.routes import router
 from app.api.websocket import websocket_router
 from config import load_config
 from app.utils.logger import get_logger
+from app.utils.observability import RequestLogger
+from app.utils.langfuse_integration import shutdown as langfuse_shutdown
 from app.core.orchestrator import run_workflow
 
 # Load environment variables from .env file
@@ -30,6 +32,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(RequestLogger)
 
     # Include routers - they handle all /health, /notes, /recommend endpoints
     app.include_router(router)
@@ -38,6 +41,10 @@ def create_app() -> FastAPI:
     @app.get("/")
     async def root():
         return {"message": "Strowger AI Orchestrator API", "version": "1.0.0"}
+
+    @app.on_event("shutdown")
+    async def shutdown_event():
+        langfuse_shutdown()
 
     return app
 

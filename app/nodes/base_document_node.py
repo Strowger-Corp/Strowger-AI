@@ -1,7 +1,4 @@
-"""
-Base class for document processing nodes.
-Provides common functionality for text extraction, LLM calls, and response formatting.
-"""
+"""Base class for document processing nodes."""
 import json
 import re
 from abc import ABC, abstractmethod
@@ -17,47 +14,20 @@ logger = get_logger(__name__)
 
 
 class BaseDocumentNode(ABC):
-    """
-    Abstract base class for document processing nodes.
-
-    Handles common operations:
-    - Text extraction from state (context.text > request.text > message)
-    - Parameter extraction
-    - LLM invocation
-    - JSON response parsing
-    - Error handling
-
-    Subclasses must implement:
-    - _build_system_prompt()
-    - _build_user_prompt()
-    - _normalize_result()
-    - _get_custom_parameters()
-    - request_key property
-    - result_key property
-    """
+    """Abstract base for document nodes. Subclasses implement prompts and normalization."""
 
     def __init__(self):
         self.node_name = self.__class__.__name__
 
     async def process(self, state: AgentState) -> Dict[str, Any]:
-        """
-        Main processing pipeline.
-
-        Steps:
-        1. Extract text from state
-        2. Get parameters (mode, language, custom)
-        3. Build prompts and call LLM
-        4. Parse JSON response
-        5. Normalize/validate result
-        6. Return formatted response
-        """
+        """Extract text → build prompts → call LLM → parse JSON → normalize → return."""
         messages = state.get("messages", [])
         context = state.get("context", {})
         config = state.get("config") or load_config()
         request = state.get(self.request_key) or {}
 
         try:
-            # Step 1: Extract text
+            # Extract text
             text = self._extract_text(state)
             if not text:
                 return self._error_response(
@@ -65,14 +35,14 @@ class BaseDocumentNode(ABC):
                     f"{self.node_name} requires non-empty text"
                 )
 
-            # Step 2: Get parameters
+            # Get parameters
             params = self._get_parameters(state)
 
-            # Update request with actual values
+            # Update request
             request["text"] = text
             request.update(params)
 
-            # Step 3: Call LLM
+            # Call LLM
             llm_config = config.get("llm", {})
             llm = llm_factory.get_llm(llm_config)
 
@@ -86,14 +56,14 @@ class BaseDocumentNode(ABC):
                 HumanMessage(content=user_prompt),
             ])
 
-            # Step 4: Parse JSON
+            # Parse JSON
             raw_output = getattr(model_response, "content", model_response)
             payload = self._extract_json_payload(raw_output)
 
-            # Step 5: Normalize result
+            # Normalize
             result = self._normalize_result(payload, params)
 
-            # Step 6: Format response
+            # Format response
             return self._success_response(state, result, request)
 
         except Exception as e:
@@ -101,15 +71,7 @@ class BaseDocumentNode(ABC):
             return self._error_response(state, str(e), request)
 
     def _extract_text(self, state: AgentState) -> Optional[str]:
-        """
-        Extract text with priority: context.text > request.text > message.
-
-        Args:
-            state: Agent state
-
-        Returns:
-            Extracted text or None
-        """
+        """Extract text: context.text > request.text > last message."""
         context = state.get("context", {})
         request = state.get(self.request_key, {})
         messages = state.get("messages", [])
@@ -135,15 +97,7 @@ class BaseDocumentNode(ABC):
         return None
 
     def _get_parameters(self, state: AgentState) -> Dict[str, Any]:
-        """
-        Extract common parameters from context and request.
-
-        Args:
-            state: Agent state
-
-        Returns:
-            Parameters dict with mode, language, and custom params
-        """
+        """Extract mode, language, and custom params from state."""
         context = state.get("context", {})
         request = state.get(self.request_key, {})
 
@@ -167,20 +121,20 @@ class BaseDocumentNode(ABC):
         return params
 
     def _extract_json_payload(self, content: Any) -> Dict[str, Any]:
-        """
-        Extract JSON object from LLM response.
-        Handles markdown code fences and extracts first valid JSON.
+        """Extract JSON from LLM response, handling code fences."""
+        if isinstance(content, list):
+            parts: List[str] = []
+            for part in content:
+                if isinstance(part, dict):
+                    text_part = part.get("text")
+                    if text_part is not None:
+                        parts.append(str(text_part))
+                else:
+                    parts.append(str(part))
+            raw_text = "".join(parts).strip()
+        else:
+            raw_text = str(content).strip()
 
-        Args:
-            content: LLM response content
-
-        Returns:
-            Parsed JSON dict
-
-        Raises:
-            ValueError: If no valid JSON found
-        """
-        # Handle list content (some LLMs return structured output)
         if isinstance(content, list):
             parts: List[str] = []
             for part in content:
@@ -197,13 +151,11 @@ class BaseDocumentNode(ABC):
         if not raw_text:
             raise ValueError("Empty model output")
 
-        # Try direct JSON parse
         try:
             return json.loads(raw_text)
         except json.JSONDecodeError:
             pass
 
-        # Extract JSON from markdown fences or find first JSON object
         start = raw_text.find("{")
         end = raw_text.rfind("}")
 
@@ -223,17 +175,7 @@ class BaseDocumentNode(ABC):
         result: Dict[str, Any],
         request: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """
-        Format successful response.
-
-        Args:
-            state: Agent state
-            result: Normalized result
-            request: Request parameters
-
-        Returns:
-            Response dict
-        """
+        """Format successful response."""
         messages = state.get("messages", [])
         response_text = json.dumps(result, ensure_ascii=False)
 
@@ -251,17 +193,7 @@ class BaseDocumentNode(ABC):
         error_message: str,
         request: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """
-        Format error response.
-
-        Args:
-            state: Agent state
-            error_message: Error description
-            request: Request parameters (optional)
-
-        Returns:
-            Error response dict
-        """
+        """Format error response."""
         messages = state.get("messages", [])
 
         response = {
@@ -276,89 +208,42 @@ class BaseDocumentNode(ABC):
         return response
 
     def _get_task_name(self) -> str:
-        """
-        Get task name for this node (e.g., 'doc_structure').
-        Default: derives from class name.
-        """
+        """Derive task name from class name (e.g. DocStructureNode → doc_structure)."""
         # Convert DocStructureNode -> doc_structure
         name = self.__class__.__name__.replace("Node", "")
         # Convert CamelCase to snake_case
         return re.sub(r'(?<!^)(?=[A-Z])', '_', name).lower()
 
-    # ==================== Abstract Methods (must be implemented by subclasses) ====================
+    # Abstract methods — implement in subclasses
 
     @abstractmethod
     def _build_system_prompt(self) -> str:
-        """
-        Build LLM system prompt.
-        Should include: task description, JSON schema, rules.
-
-        Returns:
-            System prompt string
-        """
+        """Build LLM system prompt."""
         pass
 
     @abstractmethod
     def _build_user_prompt(self, text: str, params: Dict[str, Any]) -> str:
-        """
-        Build LLM user prompt with text and parameters.
-
-        Args:
-            text: Document text to process
-            params: Processing parameters (mode, language, etc.)
-
-        Returns:
-            User prompt string
-        """
+        """Build LLM user prompt with text and parameters."""
         pass
 
     @abstractmethod
     def _normalize_result(self, payload: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Validate and normalize LLM output.
-        Should filter invalid entries, enforce constraints, add metadata.
-
-        Args:
-            payload: Raw LLM output (parsed JSON)
-            params: Processing parameters
-
-        Returns:
-            Normalized result dict
-        """
+        """Validate and normalize LLM output."""
         pass
 
     @abstractmethod
     def _get_custom_parameters(self, context: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Extract node-specific parameters.
-
-        Args:
-            context: Request context
-            request: Node request
-
-        Returns:
-            Custom parameters dict
-        """
+        """Extract node-specific parameters."""
         pass
 
     @property
     @abstractmethod
     def request_key(self) -> str:
-        """
-        State key for request data (e.g., 'doc_structure_request').
-
-        Returns:
-            Request key string
-        """
+        """State key for request data (e.g. 'doc_structure_request')."""
         pass
 
     @property
     @abstractmethod
     def result_key(self) -> str:
-        """
-        State key for result data (e.g., 'doc_structure_result').
-
-        Returns:
-            Result key string
-        """
+        """State key for result data (e.g. 'doc_structure_result')."""
         pass

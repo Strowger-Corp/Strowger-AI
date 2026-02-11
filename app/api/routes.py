@@ -3,11 +3,20 @@
 from typing import Dict, List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel
-from app.core.orchestrator import run_workflow, LANGGRAPH_AVAILABLE
+from app.core.orchestrator import run_workflow, get_orchestrator_instance, LANGGRAPH_AVAILABLE
 from app.utils.config import get_config
 
 # Import the notes graph workflow
 from app.core.notes_graph import notes_app
+
+# Import calendar handlers
+from app.services.mcp.google_calendar import (
+    calendar_list_events,
+    calendar_create_event,
+    calendar_delete_event,
+    calendar_update_event,
+    calendar_search_events,
+)
 
 # Create API router
 router = APIRouter()
@@ -54,6 +63,54 @@ class HealthResponse(BaseModel):
     mode: str
     langgraph_available: bool
     config: Dict
+
+
+# --- Calendar models ---
+
+class CalendarListRequest(BaseModel):
+    """Request to list calendar events."""
+    time_min: Optional[str] = None
+    time_max: Optional[str] = None
+    max_results: int = 10
+
+
+class CalendarCreateRequest(BaseModel):
+    """Request to create a calendar event."""
+    summary: str
+    start_time: str
+    end_time: Optional[str] = None
+    description: str = ""
+    location: str = ""
+
+
+class CalendarDeleteRequest(BaseModel):
+    """Request to delete a calendar event."""
+    event_id: Optional[str] = None
+    summary: Optional[str] = None
+    time_min: Optional[str] = None
+    start_time: Optional[str] = None
+
+
+class CalendarUpdateRequest(BaseModel):
+    """Request to update a calendar event."""
+    summary: str
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    description: Optional[str] = None
+    location: Optional[str] = None
+
+
+class CalendarSearchRequest(BaseModel):
+    """Request to search calendar events."""
+    query: str
+    max_results: int = 10
+
+
+class ProcessRequest(BaseModel):
+    """Natural language request routed through the MCP orchestrator."""
+    message: str
+    session_id: Optional[str] = None
+    context: Optional[Dict] = {}
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -208,13 +265,115 @@ def recommend(request: RecommendationRequest) -> RecommendationResponse:
         )
 
 
+# ============================================================================
+# PROCESS ENDPOINT (natural language → orchestrator with MCP tools)
+# ============================================================================
+
+@router.post("/process")
+async def process_message(request: ProcessRequest) -> Dict:
+    """Process a natural language message through the MCP orchestrator.
+
+    Routes the message through LangGraph which decides whether to use
+    MCP tools (Google Calendar, web search, etc.) or respond directly.
+
+    Example:
+        {"message": "montre mon agenda de cette semaine"}
+        {"message": "ajoute une réunion lundi prochain à 14h intitulé Daily"}
+    """
+    orchestrator = get_orchestrator_instance()
+    result = await orchestrator.process({
+        "message": request.message,
+        "session_id": request.session_id,
+        "context": request.context or {},
+    })
+    return {
+        "status": "error" if result.get("error") else "success",
+        "response": result.get("response", ""),
+    }
+
+
+# ============================================================================
+# CALENDAR ENDPOINTS
+# ============================================================================
+
+@router.post("/calendar/events")
+async def list_calendar_events(request: CalendarListRequest) -> Dict:
+    """List upcoming calendar events."""
+    result = await calendar_list_events(
+        time_min=request.time_min,
+        time_max=request.time_max,
+        max_results=request.max_results,
+    )
+    return {"status": "success", "result": result}
+
+
+@router.post("/calendar/events/create")
+async def create_calendar_event(request: CalendarCreateRequest) -> Dict:
+    """Create a new calendar event."""
+    result = await calendar_create_event(
+        summary=request.summary,
+        start_time=request.start_time,
+        end_time=request.end_time,
+        description=request.description,
+        location=request.location,
+    )
+    return {"status": "success", "result": result}
+
+
+@router.post("/calendar/events/delete")
+async def delete_calendar_event(request: CalendarDeleteRequest) -> Dict:
+    """Delete a calendar event by ID or summary."""
+    result = await calendar_delete_event(
+        event_id=request.event_id,
+        summary=request.summary,
+        time_min=request.time_min,
+        start_time=request.start_time,
+    )
+    return {"status": "success", "result": result}
+
+
+@router.post("/calendar/events/update")
+async def update_calendar_event(request: CalendarUpdateRequest) -> Dict:
+    """Update an existing calendar event."""
+    result = await calendar_update_event(
+        summary=request.summary,
+        start_time=request.start_time,
+        end_time=request.end_time,
+        description=request.description,
+        location=request.location,
+    )
+    return {"status": "success", "result": result}
+
+
+@router.post("/calendar/events/search")
+async def search_calendar_events(request: CalendarSearchRequest) -> Dict:
+    """Search calendar events by keyword."""
+    result = await calendar_search_events(
+        query=request.query,
+        max_results=request.max_results,
+    )
+    return {"status": "success", "result": result}
+
+
 __all__ = [
     "router",  # Main export
     "health",
     "recommend",
     "create_note",
+    "list_calendar_events",
+    "create_calendar_event",
+    "delete_calendar_event",
+    "update_calendar_event",
+    "search_calendar_events",
     "RecommendationRequest",
     "CreateNoteRequest",
     "RecommendationResponse",
-    "HealthResponse"
+    "HealthResponse",
+    "CalendarListRequest",
+    "CalendarCreateRequest",
+    "CalendarDeleteRequest",
+    "CalendarUpdateRequest",
+    "CalendarSearchRequest",
+    "ProcessRequest",
+    "process_message",
 ]

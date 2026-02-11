@@ -8,6 +8,10 @@ from enum import Enum
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import HumanMessage
 
+# LangGraph availability flag for routes.py
+LANGGRAPH_AVAILABLE = True
+
+# MCP and Web Search imports (from HEAD)
 from app.services.mcp.web_search import setup_web_search
 from app.services.mcp.google_calendar import setup_google_calendar
 from app.services.mcp.client import MCPClient

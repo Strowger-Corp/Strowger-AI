@@ -53,7 +53,7 @@ class MCPServer:
         
         TODO: Add tool validation, schema validation
         """
-        self.tool_registry.register(name, description, handler, input_schema)
+        self.tool_registry.register_tool(name, description, handler, input_schema)
         logger.info(f"Registered custom tool: {name}")
     
     async def run(self):

@@ -46,6 +46,8 @@ from app.utils.state import AgentState
 
 logger = get_logger(__name__)
 
+LANGGRAPH_AVAILABLE = True
+
 _orchestrator_instance = None
 
 

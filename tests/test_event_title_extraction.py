@@ -1,8 +1,8 @@
 """
-Tests for event title extraction in decision node keyword fallback.
+Tests for event title extraction in Google Calendar service.
 """
 import pytest
-from app.nodes.decision import _extract_event_title
+from app.services.mcp.google_calendar import _extract_event_title
 
 
 def test_extract_event_title_intitule():

@@ -4,14 +4,13 @@ from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from app.utils.state import AgentState
 from app.utils.logger import get_logger
 from app.utils.llm_factory import get_llm_with_fallback
-from app.utils.workflow_observability import ResponseTracker
+from app.utils.observability import ResponseTracker
 from config import load_config
 
 logger = get_logger(__name__)
 
-# ---------------------------------------------------------------------------
-# System prompt template
-# ---------------------------------------------------------------------------
+
+
 _SYSTEM_BASE = """\
 You are a helpful AI assistant. Today's date is {today}.
 Answer in the same language the user originally wrote in.
@@ -31,15 +30,7 @@ Do not say you cannot access the internet — the results are already provided.
 
 
 def _prepare_messages_with_tool_results(messages: list) -> list:
-    """Separate ToolMessages and inject their content into a SystemMessage.
-
-    Returns:
-        [SystemMessage(date + optional search results), ...remaining non-Tool messages]
-
-    Gemini silently drops ToolMessage when there is no preceding AIMessage
-    with tool_calls.  This function extracts the tool-result text and injects
-    it into the SystemMessage so the LLM actually sees it.
-    """
+    """Extract ToolMessages into a SystemMessage so the LLM sees tool results."""
     today = datetime.date.today().isoformat()
     tool_results: list[str] = []
     clean: list = []
@@ -71,24 +62,21 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
             "error": "Empty message history"
         }
 
-    # Get LLM config from app config (teammate pattern)
     config = state.get("config") or load_config()
     llm_config = config.get("llm", {})
 
-    # Skip api_key check for ollama (local, no key needed)
+    # Ollama and Bedrock don't need API keys in config
     provider = str(llm_config.get("provider", "openai")).lower()
-    # Ollama and Bedrock don't require API keys (Bedrock uses boto3 credentials from env)
     if provider not in ("ollama", "bedrock") and not llm_config.get("api_key"):
         return {"error": "Missing LLM_API_KEY in configuration"}
 
     llm = get_llm_with_fallback(llm_config)
 
-    # Check if we have tool results to track
     has_tool_results = any(isinstance(msg, ToolMessage) for msg in messages)
     model_name = llm_config.get("model", "unknown")
+    session_id = state.get("session_id")
 
-    # Track response generation with observability
-    with ResponseTracker(model_name, has_tool_results) as tracker:
+    with ResponseTracker(model_name, has_tool_results, session_id=session_id) as tracker:
         try:
             llm_messages = _prepare_messages_with_tool_results(messages)
             response = await llm.ainvoke(llm_messages)

@@ -39,15 +39,46 @@ def get_tool(name: str) -> Optional[Callable]:
 class ToolRegistry:
     """
     Object-based registry used by the MCP Server.
+
+    Stores tools with their metadata (description, handler, input_schema)
+    so the MCP server can list and execute them.
     """
     def __init__(self, mode=None):
         self.mode = mode or MODE
+        self._tools: Dict[str, Dict[str, Any]] = {}
+
+    def register_tool(self, name: str, description: str, handler: Callable, input_schema: Dict[str, Any] = None):
+        """Register a custom tool dynamically."""
+        self._tools[name] = {
+            "description": description,
+            "handler": handler,
+            "input_schema": input_schema or {},
+        }
+        # Also register in global registry for compatibility
+        _TOOL_REGISTRY[name] = handler
+
+    def get_all_tools(self) -> Dict[str, Dict[str, Any]]:
+        """Return all registered tools."""
+        return self._tools
+
+    def get_tool(self, name: str) -> Optional[Dict[str, Any]]:
+        """Get a single tool by name."""
+        return self._tools.get(name)
+
+    async def execute_tool(self, name: str, arguments: Dict[str, Any]) -> Any:
+        """Execute a registered tool by name."""
+        tool = self._tools.get(name)
+        if not tool:
+            raise ValueError(f"Tool '{name}' not found")
+        handler = tool["handler"]
+        import asyncio
+        if asyncio.iscoroutinefunction(handler):
+            return await handler(**arguments)
+        return handler(**arguments)
 
     def call_tool(self, tool_name, **kwargs):
-        """
-        Helper method to call a tool by name using the global registry.
-        """
-        func = get_tool(tool_name)
+        """Legacy helper to call a tool from the global functional registry."""
+        func = _TOOL_REGISTRY.get(tool_name)
         if func:
             return func(**kwargs)
         raise ValueError(f"Tool {tool_name} not found")
@@ -79,14 +110,6 @@ def create_note(user_id: str, content: str, metadata: Optional[dict] = None, emb
     }
     MOCK_NOTES_DB.append(note)
     return [note]
-
-def get_tool(name: str) -> Optional[Dict[str, Any]]:
-    """Get a tool by name."""
-    return _tool_registry.get_tool(name)
-
-async def execute_tool(name: str, arguments: Dict[str, Any]) -> Any:
-    """Execute a registered tool by name."""
-    return await _tool_registry.execute_tool(name, arguments)
 
 @register_tool
 def fetch_notes(user_id: str) -> List[dict]:

@@ -3,20 +3,13 @@ from langchain_core.messages import ToolMessage
 from app.utils.state import AgentState
 from app.utils.logger import get_logger
 from app.services.mcp.server import get_mcp_server
-from app.utils.workflow_observability import MCPToolsTracker
+from app.utils.observability import MCPToolsTracker
 
 logger = get_logger(__name__)
 
 
 async def mcp_tool_node(state: AgentState) -> Dict[str, Any]:
-    """
-    Execute MCP tools.
-
-    Supports:
-    - In-process tools via MCPServer (web_search, calendar, etc.)
-    - External tools via MCPClient (external MCP servers)
-    - Chaining with depends_on (pass previous result as context)
-    """
+    """Execute MCP tools (in-process or external), with chaining support."""
     messages = state.get("messages", [])
     mcp_tools_needed = state.get("mcp_tools_needed") or []
     mcp_client = state.get("mcp_client")
@@ -24,12 +17,12 @@ async def mcp_tool_node(state: AgentState) -> Dict[str, Any]:
     if not mcp_tools_needed:
         return {"needs_mcp_tools": False}
 
+    session_id = state.get("session_id")
     server = get_mcp_server()
-    results = {}      # Store results by tool name for chaining
+    results = {}
     tool_messages = []
 
-    # Start observability tracking
-    with MCPToolsTracker() as tracker:
+    with MCPToolsTracker(session_id=session_id) as tracker:
         for tool_call in mcp_tools_needed:
             tool_name = tool_call.get("name")
             arguments = tool_call.get("arguments", {})
@@ -44,7 +37,7 @@ async def mcp_tool_node(state: AgentState) -> Dict[str, Any]:
                 ))
                 continue
 
-            # Inject context from previous tool if chained
+            # Chain: inject previous tool result as context
             if depends_on and depends_on in results:
                 prev_result = results[depends_on]
                 if "description" in arguments:
@@ -52,10 +45,9 @@ async def mcp_tool_node(state: AgentState) -> Dict[str, Any]:
                 else:
                     arguments["description"] = f"Contexte:\n{prev_result}"
 
-            # Track individual tool execution
             with tracker.track_tool(tool_name, arguments) as tool_tracker:
                 try:
-                    # Try in-process tools first (MCPServer), then external (MCPClient)
+                    # In-process first, then external MCP client
                     registered = server.tool_registry.get_all_tools()
                     if tool_name in registered:
                         result = await server.execute(tool_name, arguments)

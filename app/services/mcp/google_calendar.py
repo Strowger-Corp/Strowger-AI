@@ -61,6 +61,50 @@ def _get_calendar_service():
 # ---------------------------------------------------------------------------
 # Helper Functions
 # ---------------------------------------------------------------------------
+def _extract_event_title(message: str) -> str:
+    """
+    Extract event title from natural language message.
+
+    Patterns (French + English):
+    - "intitulé X" → X
+    - "appelé X" → X
+    - "titled X" → X
+    - "called X" → X
+
+    Fallback: first 5 words if no pattern matches
+
+    Args:
+        message: Natural language message
+
+    Returns:
+        Extracted title (cleaned, no trailing punctuation, preserves original case)
+    """
+    # Pattern: intitulé/appelé/titled/called followed by title
+    # Capture until common time/date markers (le, à, pour, on, at, for, tomorrow, etc.)
+    patterns = [
+        r"intitulé\s+([^,\.]+?)(?:\s+(?:le|à|pour|demain|aujourd|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)|$)",
+        r"appelé\s+([^,\.]+?)(?:\s+(?:le|à|pour|demain|aujourd|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)|$)",
+        r"titled\s+([^,\.]+?)(?:\s+(?:on|at|for|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|$)",
+        r"called\s+([^,\.]+?)(?:\s+(?:on|at|for|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|$)",
+    ]
+
+    for pattern in patterns:
+        # Search with IGNORECASE flag to handle any case, extract from original message
+        match = re.search(pattern, message, re.IGNORECASE)
+        if match:
+            title = match.group(1).strip()
+            # Remove trailing punctuation
+            title = re.sub(r'[,;:.!?]+$', '', title)
+            return title
+
+    # Fallback: first 5 words
+    words = message.split()
+    title = ' '.join(words[:5])
+    # Remove trailing punctuation
+    title = re.sub(r'[,;:.!?]+$', '', title)
+    return title
+
+
 def _parse_datetime(date_str: str) -> datetime.datetime:
     """
     Parse various date formats into datetime.

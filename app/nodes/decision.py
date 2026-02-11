@@ -1,21 +1,39 @@
 import json
 import re
-import time
+from datetime import datetime, timedelta
 from typing import Dict, Any
 from langchain_core.messages import HumanMessage, SystemMessage
-from app.utils import llm_factory
-from app.utils.llm_factory import get_llm_with_fallback
 from app.utils.state import AgentState
-from config import load_config
+from app.utils import llm_factory
 from app.utils.logger import get_logger
-from app.utils.workflow_observability import log_decision_simple
+from app.utils.observability import DecisionTracker
+from config import load_config
 
 logger = get_logger(__name__)
 
+# Keyword fallback — web_search
+_WEB_SEARCH_KEYWORDS = ["search", "find", "look up", "recherche", "cherche", "trouve"]
+_WEB_SEARCH_PATTERN = r"(?:search|find|look\s+up|recherche\w*|cherche\w*|trouve\w*)\s+(?:(?:for|pour|sur|de)\s+)?(.+)"
 
-# ===========================================================================
-# Teammate helpers — doc_topics routing
-# ===========================================================================
+# Keyword fallback — calendar
+_CALENDAR_KEYWORDS = [
+    "agenda", "calendrier", "calendar", "événement", "event",
+    "réunion", "reunion", "meeting", "rendez-vous", "rdv",
+    "planifier", "planifie", "schedule",
+]
+
+# Keyword fallback — doc analysis
+_DOC_TOPICS_KEYWORDS = [
+    "topics", "thèmes", "themes", "sujets", "sujet",
+    "de quoi parle", "about what",
+]
+_DOC_STRUCTURE_KEYWORDS = [
+    "structure", "plan", "sommaire", "outline",
+    "headings", "titres", "sections", "paragraphes",
+]
+
+
+# Helpers
 
 def _preview_text(value: Any, limit: int = 800) -> str:
     text = str(value)
@@ -63,27 +81,215 @@ def _build_doc_request(context: Dict[str, Any], message_text: str) -> Dict[str, 
     return doc_request
 
 
+def _build_doc_structure_request(context: Dict[str, Any], message_text: str) -> Dict[str, Any]:
+    """Build doc_structure request from context."""
+    return {
+        "text": context.get("text", "") or message_text,
+        "mode": context.get("mode", "fast"),
+        "language": context.get("language", "auto"),
+        "detail_level": context.get("detail_level", "medium"),
+    }
+
+
+def _keyword_fallback(message_text: str) -> dict | None:
+    """Keyword-based fallback routing."""
+    lower = message_text.lower() if message_text else ""
+    if any(kw in lower for kw in _DOC_TOPICS_KEYWORDS):
+        return {"route": "doc_topics"}
+    if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
+        return {"route": "doc_structure"}
+    if any(kw in lower for kw in _CALENDAR_KEYWORDS):
+        return {"route": "calendar_list", "arguments": {}}
+    if any(kw in lower for kw in _WEB_SEARCH_KEYWORDS):
+        match = re.search(_WEB_SEARCH_PATTERN, lower)
+        query = match.group(1).strip() if match else message_text
+        return {"route": "web_search", "query": query}
+    return None
+
+
+# Calendar tool call builder
+
+_CALENDAR_ROUTE_TO_TOOL = {
+    "calendar_list": "calendar_list",
+    "calendar_create": "calendar_create",
+    "calendar_delete": "calendar_delete",
+    "calendar_update": "calendar_update",
+    "calendar_search": "calendar_search",
+}
+
+_CALENDAR_ARG_KEYS = {
+    "calendar_list": ["time_min", "time_max", "max_results"],
+    "calendar_create": ["summary", "start_time", "end_time", "description", "location"],
+    "calendar_delete": ["event_id", "summary", "time_min", "start_time"],
+    "calendar_update": ["summary", "start_time", "end_time", "description", "location"],
+    "calendar_search": ["query", "max_results"],
+}
+
+
+def _build_calendar_tool_call(
+    route: str, payload: Dict[str, Any], fallback_text: str
+) -> tuple[str, Dict[str, Any]]:
+    """Build (tool_name, arguments) from the LLM routing payload."""
+    tool_name = _CALENDAR_ROUTE_TO_TOOL[route]
+    allowed_keys = _CALENDAR_ARG_KEYS[route]
+    arguments = {k: v for k, v in payload.items() if k in allowed_keys and v is not None}
+
+    if route == "calendar_search" and "query" not in arguments:
+        arguments["query"] = fallback_text
+
+    return tool_name, arguments
+
+
+# Build MCP tool call from LLM-returned tool object
+
+def _tool_payload_to_mcp_call(tool_obj: Dict[str, Any], fallback_text: str, idx: int) -> Dict[str, Any]:
+    """Convert a single LLM tool object to the mcp_tools_needed format."""
+    route = tool_obj.get("route")
+    depends_on = tool_obj.get("depends_on")
+
+    if route == "web_search":
+        query = tool_obj.get("query") or fallback_text
+        call = {"name": "web_search", "arguments": {"query": query}, "id": f"web_search_{idx}"}
+    elif route and route.startswith("calendar_"):
+        tool_name, arguments = _build_calendar_tool_call(route, tool_obj, fallback_text)
+        call = {"name": tool_name, "arguments": arguments, "id": f"{tool_name}_{idx}"}
+    else:
+        return {}
+
+    if depends_on:
+        call["depends_on"] = depends_on
+    return call
+
+
+# LLM router
+
+_VALID_ROUTES = {
+    "doc_topics", "doc_structure", "web_search", "response",
+    "calendar_list", "calendar_create", "calendar_delete",
+    "calendar_update", "calendar_search",
+}
+
+
+def _build_system_prompt(context: Dict[str, Any]) -> str:
+    """Build routing system prompt with current date/time."""
+    now = datetime.now()
+    today = now.strftime("%Y-%m-%d")
+    current_time = now.strftime("%H:%M")
+    tomorrow = (now + timedelta(days=1)).strftime("%Y-%m-%d")
+
+    context_text = context.get("text")
+    has_document = bool(context_text and str(context_text).strip())
+
+    return (
+        "You are a routing assistant. Analyze the user's message and decide which route to use.\n\n"
+        f"Current date: {today}\n"
+        f"Current time: {current_time}\n"
+        f"Tomorrow: {tomorrow}\n"
+        f"Document attached: {has_document}\n\n"
+
+        "Available routes:\n"
+        "- route=web_search: Search the web for information, news, facts. Add \"query\":\"enhanced search terms\".\n"
+        "- route=calendar_list: Show upcoming events from user's calendar. Add \"time_min\", optionally \"time_max\", \"max_results\".\n"
+        "- route=calendar_create: Add a new event. Add \"summary\":\"short title\", \"start_time\":\"relative or ISO\". Optionally \"end_time\", \"description\", \"location\".\n"
+        "- route=calendar_update: Modify an existing event. Add \"summary\":\"title\" and changed fields.\n"
+        "- route=calendar_delete: Remove an event. Add \"summary\":\"title\" or \"event_id\".\n"
+        "- route=calendar_search: Find a specific event by keyword. Add \"query\":\"keywords\".\n"
+        "- route=doc_topics: Extract TOPICS/THEMES from an attached document. Use when user asks about themes, subjects, \"de quoi ca parle\".\n"
+        "- route=doc_structure: Extract STRUCTURE of an attached document (headings, sections, lists). Use when user asks about structure, plan, sommaire.\n"
+        "- route=response: General conversation, greetings, math, coding, anything answerable without tools or documents.\n\n"
+
+        "CRITICAL OUTPUT RULES:\n"
+        "- Output ONLY valid JSON. NO explanations, NO comments, NO text before or after.\n"
+        "- JUST the JSON object, nothing else.\n\n"
+
+        "ANALYSIS STEPS — follow these before answering:\n"
+        "1. What is the user asking for? (information? schedule action? document analysis? conversation?)\n"
+        "2. Does the request need external information from the internet? (yes/no)\n"
+        "3. Does the request involve the user's calendar? (yes/no)\n"
+        "4. Is there an attached document AND does the user want analysis of it? (yes/no)\n"
+        "5. Based on 2, 3, and 4, pick the right route(s).\n"
+        "6. IMPORTANT: Enhance queries and event titles to be specific and meaningful.\n\n"
+
+        "Query Enhancement Rules:\n"
+        "- web_search: Transform vague queries into specific, searchable queries.\n"
+        "  Add context words to clarify intent (who, what, when, why).\n"
+        "  Example: \"bitcoin\" -> \"prix bitcoin cours actuel " + today[:4] + "\"\n"
+        "  Example: \"jeffrey epstein\" -> \"jeffrey epstein biographie crimes affaire\"\n"
+        "  Example: \"meteo\" -> \"meteo Paris aujourd'hui\"\n\n"
+        "- calendar_create: Generate meaningful event titles from context.\n"
+        "  Extract names, purpose, or key details. Keep it concise (2-5 words max).\n"
+        "  Example: \"reunion avec Pierre\" -> summary=\"Reunion avec Pierre\"\n"
+        "  Example: \"appelle le client demain\" -> summary=\"Appel client\"\n\n"
+
+        "Date/time format for start_time:\n"
+        "- Preferred: relative dates like \"lundi prochain a 14h\", \"demain a 10h\"\n"
+        "- Weekdays: lundi, mardi, mercredi, jeudi, vendredi, samedi, dimanche (+ \"prochain\" if needed)\n"
+        f"- Also accepted: \"YYYY-MM-DD HH:MM\" (e.g. \"{tomorrow} 14:00\")\n"
+        "- If no time specified, use the day only (default 09:00 will be applied)\n\n"
+
+        "Document analysis rules:\n"
+        "- doc_topics: ONLY when a document is attached AND user wants themes/topics.\n"
+        "- doc_structure: ONLY when a document is attached AND user wants structure/outline.\n"
+        "- If user says \"analyse ce document\" with attached text -> doc_topics.\n"
+        "- If user says \"donne moi le plan\" with attached text -> doc_structure.\n"
+        "- If NO document attached, route to response even if user mentions documents.\n\n"
+
+        "Response format:\n"
+        "- Single route: {\"route\": \"web_search\", \"query\": \"...\", \"confidence\": 0.95}\n"
+        f"- Calendar list: {{\"route\": \"calendar_list\", \"time_min\": \"{today}\", \"max_results\": 5, \"confidence\": 0.9}}\n"
+        "- Calendar create: {\"route\": \"calendar_create\", \"summary\": \"...\", \"start_time\": \"lundi prochain a 14h\", \"confidence\": 0.9}\n"
+        "- Doc topics: {\"route\": \"doc_topics\", \"confidence\": 0.9}\n"
+        "- Doc structure: {\"route\": \"doc_structure\", \"confidence\": 0.9}\n"
+        "- No tool needed: {\"route\": \"response\", \"confidence\": 0.9}\n"
+        "- Multiple routes (chained): {\"routes\": [\n"
+        "    {\"route\": \"web_search\", \"query\": \"...\"},\n"
+        "    {\"route\": \"calendar_create\", \"summary\": \"...\", \"start_time\": \"vendredi a 10h\", \"depends_on\": \"web_search\"}\n"
+        "  ], \"confidence\": 0.9}\n\n"
+
+        "Examples:\n\n"
+
+        "Single route examples:\n"
+        "- \"bonjour\" -> {\"route\": \"response\", \"confidence\": 0.99}\n"
+        "- \"c'est quoi le prix du bitcoin?\" -> {\"route\": \"web_search\", \"query\": \"prix bitcoin cours actuel " + today[:4] + "\", \"confidence\": 0.95}\n"
+        f"- \"montre mon agenda de demain\" -> {{\"route\": \"calendar_list\", \"time_min\": \"{tomorrow}\", \"confidence\": 0.95}}\n"
+        "- \"ajoute une reunion lundi a 14h intitule Daily\" -> {\"route\": \"calendar_create\", \"summary\": \"Daily\", \"start_time\": \"lundi a 14h\", \"confidence\": 0.95}\n"
+        "- \"supprime la reunion Daily\" -> {\"route\": \"calendar_delete\", \"summary\": \"Daily\", \"confidence\": 0.9}\n"
+        "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
+        "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
+        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n\n"
+
+        "Multi-route examples (use \"routes\" array with depends_on):\n"
+        "- \"c'est quoi INSTADEEP et ajoute un evenement InstaDeep vendredi prochain\" -> {\"routes\": [\n"
+        "    {\"route\": \"web_search\", \"query\": \"INSTADEEP entreprise intelligence artificielle\"},\n"
+        "    {\"route\": \"calendar_create\", \"summary\": \"InstaDeep\", \"start_time\": \"vendredi prochain\", \"depends_on\": \"web_search\"}\n"
+        "  ], \"confidence\": 0.9}\n"
+        "- \"recherche les conferences IA a Paris et cree un evenement\" -> {\"routes\": [\n"
+        "    {\"route\": \"web_search\", \"query\": \"conferences intelligence artificielle Paris " + today[:4] + "\"},\n"
+        "    {\"route\": \"calendar_create\", \"summary\": \"Conference IA Paris\", \"start_time\": \"a definir\", \"depends_on\": \"web_search\"}\n"
+        "  ], \"confidence\": 0.85}\n\n"
+
+        "Rules:\n"
+        "- web_search: Always enhance query with context keywords.\n"
+        "- calendar_create: Extract a short, meaningful event title (2-5 words), not the full message.\n"
+        "- doc_topics/doc_structure: Only when document is attached.\n"
+        "- Keep queries in the same language the user wrote in.\n"
+        "- confidence is 0..1.\n"
+        "- If context_task is set, follow it.\n"
+        "- If unsure, default to {\"route\": \"response\", \"confidence\": 0.5}"
+    )
+
+
 async def _route_with_llm(
     config: Dict[str, Any],
     message_text: str,
     context: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Route using LLM for doc_topics / weather detection (teammate's router)."""
+    """Single LLM call to decide routing."""
     llm_config = config.get("llm", {})
     llm = llm_factory.get_llm(llm_config)
 
     context_text = context.get("text")
-    system_prompt = (
-        "You are a ROUTER. Decide the next route for this request.\n"
-        "Return STRICT JSON ONLY. No markdown. No explanations.\n"
-        "Schema exactly: {\"route\":\"doc_topics|response|mcp_tools\",\"tool\":null|\"weather\",\"confidence\":0.0}\n"
-        "Rules:\n"
-        "- route=doc_topics when the user wants important topics from a document OR when context.text is provided.\n"
-        "- route=mcp_tools with tool=weather only if the user asks for weather.\n"
-        "- Otherwise route=response.\n"
-        "- confidence is 0..1.\n"
-        "- No extra keys."
-    )
+    system_prompt = _build_system_prompt(context)
 
     user_prompt = (
         f"message: {message_text}\n"
@@ -100,403 +306,196 @@ async def _route_with_llm(
     )
     raw_output = getattr(model_response, "content", model_response)
     payload = _extract_json_payload(raw_output)
+
+    # Multi-tool response
+    if "routes" in payload and isinstance(payload["routes"], list):
+        confidence = payload.get("confidence")
+        try:
+            if confidence is not None:
+                confidence = float(confidence)
+        except (TypeError, ValueError):
+            confidence = None
+        # Validate each sub-route
+        for sub in payload["routes"]:
+            r = sub.get("route")
+            if r not in _VALID_ROUTES:
+                raise ValueError(f"Invalid route in multi-tool: {r}")
+        payload["confidence"] = confidence
+        payload["route"] = "multi"  # signal to decision_node
+        logger.info(f"[DECISION] LLM router -> multi-tool ({[s.get('route') for s in payload['routes']]}) (confidence={confidence})")
+        return payload
+
+    # Single-tool response
     route = payload.get("route")
-    tool = payload.get("tool")
     confidence = payload.get("confidence")
 
-    if route not in {"doc_topics", "response", "mcp_tools"}:
-        raise ValueError("Invalid route")
-    if tool not in (None, "weather"):
-        raise ValueError("Invalid tool")
+    if route not in _VALID_ROUTES:
+        raise ValueError(f"Invalid route: {route}")
     try:
         if confidence is not None:
             confidence = float(confidence)
     except (TypeError, ValueError):
         confidence = None
 
-    return {"route": route, "tool": tool, "confidence": confidence}
+    logger.info(f"[DECISION] LLM router -> {route} (confidence={confidence})")
+    payload["confidence"] = confidence
+    return payload
 
 
-# ===========================================================================
-# Web search + Calendar helpers — routing prompt + keyword fallback
-# ===========================================================================
-
-def _build_web_calendar_routing_prompt() -> str:
-    """Build the routing prompt with current date/time injected."""
-    import datetime as _dt
-    now = _dt.datetime.now()
-    today = now.strftime("%Y-%m-%d")
-    current_time = now.strftime("%H:%M")
-    tomorrow = (now + _dt.timedelta(days=1)).strftime("%Y-%m-%d")
-
-    return f"""\
-You are a routing assistant. Analyze the user's message and decide which tools are needed.
-
-Current date: {today}
-Current time: {current_time}
-Tomorrow: {tomorrow}
-
-Available tools:
-- web_search: Search the web for information, news, facts
-- calendar_list: Show upcoming events from user's calendar
-- calendar_create: Add a new event to user's calendar
-- calendar_update: Modify an existing event (change time, location, description)
-- calendar_delete: Remove an event from user's calendar
-- calendar_search: Find a specific event by keyword
-
-CRITICAL OUTPUT RULES:
-- Output ONLY valid JSON — NO explanations, NO comments, NO text before or after
-- Do NOT write "Here is the JSON:" or "I hope this helps" or any other text
-- JUST the JSON object, nothing else
-
-ANALYSIS STEPS — follow these before answering:
-1. What is the user asking for? (information? schedule action? both?)
-2. Does the request need external information from the internet? (yes/no)
-3. Does the request involve the user's calendar? (yes/no)
-4. Based on 2 and 3, pick the right tool(s).
-5. **IMPORTANT**: Enhance queries and event titles to be more specific and meaningful.
-
-Query Enhancement Rules:
-- **web_search**: Transform vague queries into specific, searchable queries
-  - Add context words to clarify intent (who, what, when, why)
-  - Example: "jeffrey epstein" → "jeffrey epstein biographie crimes réseau"
-  - Example: "bitcoin" → "prix bitcoin aujourd'hui 2026"
-  - Example: "météo" → "météo Paris aujourd'hui"
-
-- **calendar_create**: Generate meaningful event titles from context
-  - Extract names, purpose, or key details
-  - Keep it concise but descriptive (2-5 words max)
-  - Example: "réunion avec Pierre" → "Réunion avec Pierre"
-  - Example: "appelle le client demain" → "Appel client"
-  - Example: "rdv dentiste" → "Rendez-vous dentiste"
-
-Respond with ONLY a valid JSON object:
-- Single tool: {{"tool": "web_search", "query": "..."}}
-- Calendar list: {{"tool": "calendar_list", "time_min": "{today}", "max_results": 5}}
-- Calendar create: {{"tool": "calendar_create", "summary": "...", "start_time": "lundi prochain à 14h", "description": "..."}}
-- Calendar update: {{"tool": "calendar_update", "summary": "...", "start_time": "mercredi à 15h30", "location": "..."}}
-- Calendar delete: {{"tool": "calendar_delete", "summary": "...", "start_time": "..."}}
-- Calendar search: {{"tool": "calendar_search", "query": "..."}}
-- Multiple tools (chained): {{"tools": [
-    {{"tool": "web_search", "query": "..."}},
-    {{"tool": "calendar_create", "summary": "...", "start_time": "vendredi à 10h", "depends_on": "web_search"}}
-  ]}}
-- No tool needed: {{"tool": "none"}}
-
-Date/time format for start_time:
-- Preferred: Use relative dates like "lundi prochain à 14h", "mercredi à 15h30", "demain à 10h"
-- Weekdays: lundi, mardi, mercredi, jeudi, vendredi, samedi, dimanche (+ "prochain" if needed)
-- Also accepted: "YYYY-MM-DD HH:MM" (e.g. "{tomorrow} 14:00")
-- If no time specified, just use "lundi prochain" (default 09:00 will be applied)
-
-Examples with Query Enhancement:
-
-Single task examples:
-- "jeffrey epstein" → {{"tool": "web_search", "query": "jeffrey epstein biographie crimes affaire"}}
-- "c'est quoi le prix du bitcoin?" → {{"tool": "web_search", "query": "prix bitcoin 2026 cours actuel"}}
-- "ajoute une réunion lundi à 14h intitulé Daily" → {{"tool": "calendar_create", "summary": "Daily", "start_time": "lundi à 14h"}}
-- "ajoute une réunion mercredi prochain à 15h30 avec Hamza" → {{"tool": "calendar_create", "summary": "Réunion avec Hamza", "start_time": "mercredi prochain à 15h30"}}
-- "rappel pour appeler maman demain 10h" → {{"tool": "calendar_create", "summary": "Appeler maman", "start_time": "demain à 10h"}}
-- "montre mon agenda de demain" → {{"tool": "calendar_list", "time_min": "{tomorrow}"}}
-- "modifier la réunion avec Pierre pour 19h" → {{"tool": "calendar_update", "summary": "Pierre", "start_time": "19h"}}
-- "supprime la réunion Daily" → {{"tool": "calendar_delete", "summary": "Daily"}}
-
-Multi-task examples (use "tools" array with depends_on):
-- "cest quoi INSTADEEP et ajoute moi un evenement intitulé InstaDeep le vendredi prochain" → {{"tools": [{{"tool": "web_search", "query": "INSTADEEP entreprise intelligence artificielle"}}, {{"tool": "calendar_create", "summary": "InstaDeep", "start_time": "vendredi prochain", "depends_on": "web_search"}}]}}
-- "recherche les conférences IA à Paris et crée un événement" → {{"tools": [{{"tool": "web_search", "query": "conférences intelligence artificielle Paris 2026"}}, {{"tool": "calendar_create", "summary": "Conférence IA Paris", "start_time": "à définir", "depends_on": "web_search"}}]}}
-
-Rules:
-- **web_search**: Always enhance query with context keywords (who, what, why, when)
-- **calendar_create**: Extract a short, meaningful event title (2-5 words), not the full message
-- Keep queries in the same language the user wrote in
-- If unsure, default to {{"tool": "none"}}
-"""
-
-_WEB_SEARCH_KEYWORDS = ["search", "find", "look up", "recherche", "cherche", "trouve"]
-_WEB_SEARCH_PATTERN = r"(?:search|find|look\s+up|recherche\w*|cherche\w*|trouve\w*)\s+(?:(?:for|pour|sur|de)\s+)?(.+)"
-
-_CALENDAR_KEYWORDS = {
-    "agenda": "calendar_list",
-    "calendrier": "calendar_list",
-    "schedule": "calendar_list",
-    "événement": "calendar_list",
-    "réunion": "calendar_search",
-    "meeting": "calendar_search",
-    "rendez-vous": "calendar_search",
-    "ajoute": "calendar_create",
-    "crée": "calendar_create",
-    "add": "calendar_create",
-    "create": "calendar_create",
-    "modifie": "calendar_update",
-    "modifier": "calendar_update",
-    "change": "calendar_update",
-    "update": "calendar_update",
-    "déplace": "calendar_update",
-    "reporte": "calendar_update",
-    "annule": "calendar_delete",
-    "supprime": "calendar_delete",
-    "cancel": "calendar_delete",
-    "delete": "calendar_delete",
-}
-
-
-async def _route_web_calendar(message_text: str, llm_config: dict) -> dict | None:
-    """
-    LLM routing for web_search and calendar tools.
-
-    Returns:
-        dict with tool info, or None on failure.
-    """
-    try:
-        llm = get_llm_with_fallback({**llm_config, "temperature": 0})
-        response = await llm.ainvoke([
-            SystemMessage(content=_build_web_calendar_routing_prompt()),
-            HumanMessage(content=message_text)
-        ])
-
-        raw = response.content.strip()
-        # Strip markdown fences if present
-        raw = re.sub(r"^```json\s*", "", raw)
-        raw = re.sub(r"\s*```$", "", raw)
-
-        # Extract JSON even if LLM adds text before/after
-        # Look for first { to last } to handle "Here is the JSON: {...} Hope this helps!"
-        try:
-            result = json.loads(raw)
-        except json.JSONDecodeError:
-            # Try to extract JSON from surrounding text
-            start = raw.find("{")
-            end = raw.rfind("}")
-            if start >= 0 and end > start:
-                json_str = raw[start:end+1]
-                result = json.loads(json_str)
-            else:
-                raise
-
-        logger.info(f"[DECISION] web/calendar LLM routing: {result}")
-        return result
-
-    except Exception as e:
-        logger.warning(f"[DECISION] web/calendar LLM routing failed ({e}), falling back to keywords")
-        return None
-
-
-def _extract_event_title(message_text: str) -> str:
-    """Extract event title from user message using patterns like 'intitulé X', 'appelé X', etc."""
-    # Patterns to extract event title
-    patterns = [
-        r"intitulé\s+([^\s]+(?:\s+[^\s]+)*?)(?:\s+le|\s+à|\s+pour|$)",  # "intitulé X le vendredi"
-        r"appelé\s+([^\s]+(?:\s+[^\s]+)*?)(?:\s+le|\s+à|\s+pour|$)",   # "appelé X à 10h"
-        r"nommé\s+([^\s]+(?:\s+[^\s]+)*?)(?:\s+le|\s+à|\s+pour|$)",    # "nommé X"
-        r"titled?\s+([^\s]+(?:\s+[^\s]+)*?)(?:\s+on|\s+at|\s+for|$)",  # "titled X on friday"
-        r"called\s+([^\s]+(?:\s+[^\s]+)*?)(?:\s+on|\s+at|\s+for|$)",   # "called X at 10am"
-    ]
-
-    for pattern in patterns:
-        match = re.search(pattern, message_text, re.IGNORECASE)
-        if match:
-            title = match.group(1).strip()
-            # Remove trailing punctuation
-            title = re.sub(r'[,;.!?]+$', '', title)
-            if title:
-                return title
-
-    # Fallback: use first 5 words if no pattern matched
-    words = message_text.split()[:5]
-    return " ".join(words) if words else message_text
-
-
-def _keyword_fallback_web_calendar(message_text: str) -> dict | None:
-    """
-    Keyword fallback for web_search and calendar tools when LLM routing fails.
-    """
-    text_lower = message_text.lower()
-
-    # Check calendar keywords first (more specific)
-    for keyword, tool in _CALENDAR_KEYWORDS.items():
-        if keyword in text_lower:
-            logger.info(f"[DECISION] keyword fallback -> {tool}")
-            if tool == "calendar_list":
-                return {"tool": "calendar_list", "max_results": 10}
-            elif tool == "calendar_create":
-                # Extract event title instead of using full message
-                summary = _extract_event_title(message_text)
-                logger.info(f"[DECISION] extracted event title: '{summary}'")
-                return {"tool": "calendar_create", "summary": summary, "start_time": "demain"}
-            elif tool == "calendar_search":
-                return {"tool": "calendar_search", "query": message_text}
-            elif tool == "calendar_update":
-                return {"tool": "calendar_update", "summary": message_text}
-            elif tool == "calendar_delete":
-                return {"tool": "calendar_delete", "summary": message_text}
-
-    # Then check web_search keywords
-    for keyword in _WEB_SEARCH_KEYWORDS:
-        if keyword in text_lower:
-            match = re.search(_WEB_SEARCH_PATTERN, message_text, re.IGNORECASE)
-            query = match.group(1).strip() if match else message_text
-            logger.info(f"[DECISION] keyword fallback -> web_search: {query}")
-            return {"tool": "web_search", "query": query}
-
-    return None
-
-
-# ===========================================================================
-# Unified decision node
-# ===========================================================================
+# Decision node
 
 async def decision_node(state: AgentState) -> Dict[str, Any]:
-    """
-    Unified routing:
-    1. Deterministic doc_topics from context.task  (teammate)
-    2. LLM routing for doc_topics / weather        (teammate)
-    3. LLM routing for web_search / calendar       (web_search issue)
-    4. Keyword fallback for web_search / calendar   (web_search issue)
-    5. Default: no tool → response
-    """
+    """Route: error → deterministic → LLM → keyword fallback → default response."""
     messages = state.get("messages", [])
     context = state.get("context", {})
 
-    # --- Propagate existing errors ---
+    # 1. Error passthrough
     if state.get("error"):
         return {"error": state["error"]}
 
     last_message = messages[-1] if messages else None
     last_message_text = last_message.content if isinstance(last_message, HumanMessage) else ""
+    session_id = state.get("session_id")
 
-    # --- 1. Deterministic doc_topics from context.task (teammate) ---
-    if context.get("task") == "doc_topics":
-        doc_request = _build_doc_request(context, last_message_text)
-        return {
-            "route_key": "doc_topics",
-            "doc_topics_request": doc_request,
-            "needs_mcp_tools": False,
-            "mcp_tools_needed": [],
-        }
+    with DecisionTracker(last_message_text, session_id=session_id) as dt:
 
-    if not isinstance(last_message, HumanMessage):
-        return {"needs_mcp_tools": False, "ready_for_response": True}
+        # 2. Deterministic routing (explicit context.task)
+        task = context.get("task")
 
-    message_text = last_message.content
-    config = state.get("config") or load_config()
-    llm_config = config.get("llm", {})
+        if task == "doc_topics":
+            dt.set_method("deterministic")
+            dt.set_route("doc_topics")
+            doc_request = _build_doc_request(context, last_message_text)
+            return {
+                "route_key": "doc_topics",
+                "doc_topics_request": doc_request,
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
 
-    # Start timing for observability
-    start_time = time.time()
-    routing_method = None
-    original_query = None
-    enhanced_query = None
+        if task == "doc_structure":
+            dt.set_method("deterministic")
+            dt.set_route("doc_structure")
+            doc_request = _build_doc_structure_request(context, last_message_text)
+            return {
+                "route_key": "doc_structure",
+                "doc_structure_request": doc_request,
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
 
-    # --- 2. LLM routing for web_search / calendar (FIRST — more specific tools) ---
-    route = await _route_web_calendar(message_text, llm_config)
+        # 3. LLM routing
+        if isinstance(last_message, HumanMessage):
+            config = state.get("config") or load_config()
+            try:
+                route_result = await _route_with_llm(config, last_message_text, context)
+            except Exception as e:
+                logger.warning(f"[DECISION] LLM routing failed ({e}), trying keyword fallback")
+                route_result = None
 
-    if route is not None:
-        routing_method = "llm"
-        # Track query enhancement for web_search
-        if route.get("tool") == "web_search":
-            original_query = message_text
-            enhanced_query = route.get("query", message_text)
+            if route_result:
+                route = route_result["route"]
+                confidence = route_result.get("confidence")
+                dt.set_method("llm")
+                dt.set_route(route, confidence=confidence)
 
-    # --- 3. Keyword fallback for web_search / calendar ---
-    if route is None:
-        route = _keyword_fallback_web_calendar(message_text)
-        if route is not None:
-            routing_method = "keyword_fallback"
+                # Multi-tool chaining
+                if route == "multi" and "routes" in route_result:
+                    mcp_calls = []
+                    for idx, sub in enumerate(route_result["routes"], 1):
+                        call = _tool_payload_to_mcp_call(sub, last_message_text, idx)
+                        if call:
+                            mcp_calls.append(call)
+                    if mcp_calls:
+                        dt.set_params({"chained_tools": [c["name"] for c in mcp_calls]})
+                        return {
+                            "route_key": None,
+                            "needs_mcp_tools": True,
+                            "mcp_tools_needed": mcp_calls,
+                        }
 
-    # If web/calendar found a tool, use it
-    if route is not None and route.get("tool") != "none":
-        pass  # Will be handled below (single/multiple tool logic)
-    else:
-        # --- 4. LLM routing for doc_topics / weather (teammate — less specific) ---
-        route = None  # Reset
-        routing_method = "llm_fallback"
-        try:
-            route_result = await _route_with_llm(config, message_text, context)
+                if route == "doc_topics":
+                    doc_request = _build_doc_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_topics",
+                        "doc_topics_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
 
-            if route_result["route"] == "doc_topics":
-                doc_request = _build_doc_request(context, message_text)
+                if route == "doc_structure":
+                    doc_request = _build_doc_structure_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_structure",
+                        "doc_structure_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "web_search":
+                    query = route_result.get("query") or last_message_text
+                    dt.set_params({"query": query})
+                    return {
+                        "route_key": None,
+                        "needs_mcp_tools": True,
+                        "mcp_tools_needed": [{"name": "web_search", "arguments": {"query": query}, "id": "web_search_1"}],
+                    }
+
+                # Calendar routes
+                if route.startswith("calendar_"):
+                    tool_name, arguments = _build_calendar_tool_call(route, route_result, last_message_text)
+                    dt.set_params(arguments)
+                    return {
+                        "route_key": None,
+                        "needs_mcp_tools": True,
+                        "mcp_tools_needed": [{"name": tool_name, "arguments": arguments, "id": f"{tool_name}_1"}],
+                    }
+
+            # 4. Keyword fallback
+            fallback = _keyword_fallback(last_message_text)
+            if fallback:
+                route = fallback.get("route", "web_search")
+                dt.set_method("keyword_fallback")
+                dt.set_route(route)
+
+                if route == "doc_topics":
+                    doc_request = _build_doc_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_topics",
+                        "doc_topics_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "doc_structure":
+                    doc_request = _build_doc_structure_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_structure",
+                        "doc_structure_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "calendar_list":
+                    return {
+                        "route_key": None,
+                        "needs_mcp_tools": True,
+                        "mcp_tools_needed": [{"name": "calendar_list", "arguments": {}, "id": "calendar_list_1"}],
+                    }
+
+                query = fallback.get("query", last_message_text)
+                dt.set_params({"query": query})
                 return {
-                    "route_key": "doc_topics",
-                    "doc_topics_request": doc_request,
-                    "needs_mcp_tools": False,
-                    "mcp_tools_needed": [],
-                }
-
-            if route_result["route"] == "mcp_tools" and route_result["tool"] == "weather":
-                duration_ms = (time.time() - start_time) * 1000
-                log_decision_simple(
-                    message_text,
-                    {"tool": "weather"},
-                    routing_method,
-                    duration_ms
-                )
-                return {
+                    "route_key": None,
                     "needs_mcp_tools": True,
-                    "mcp_tools_needed": [{"name": "weather", "arguments": {}, "id": "1"}],
+                    "mcp_tools_needed": [{"name": "web_search", "arguments": {"query": query}, "id": "web_search_1"}],
                 }
-        except Exception as e:
-            duration_ms = (time.time() - start_time) * 1000
-            log_decision_simple(
-                message_text,
-                {"tool": "none"},
-                "error",
-                duration_ms,
-                error=str(e)
-            )
 
-        # --- 5. No tool needed ---
-        duration_ms = (time.time() - start_time) * 1000
-        log_decision_simple(
-            message_text,
-            {"tool": "none"},
-            routing_method or "default",
-            duration_ms
-        )
-        logger.info("[DECISION] -> no tool, routing to LLM response")
-        return {"needs_mcp_tools": False, "ready_for_response": True}
-
-    # --- Multiple tools (chained) ---
-    if "tools" in route:
-        tools_needed = []
-        for i, tool_spec in enumerate(route["tools"]):
-            tools_needed.append({
-                "name": tool_spec["tool"],
-                "arguments": {k: v for k, v in tool_spec.items() if k not in ("tool", "depends_on")},
-                "id": f"{tool_spec['tool']}_{i}",
-                "depends_on": tool_spec.get("depends_on")
-            })
-
-        duration_ms = (time.time() - start_time) * 1000
-        log_decision_simple(
-            message_text,
-            route,
-            routing_method or "llm",
-            duration_ms,
-            original_query,
-            enhanced_query
-        )
-        logger.info(f"[DECISION] -> multiple tools: {[t['name'] for t in tools_needed]}")
-        return {"needs_mcp_tools": True, "mcp_tools_needed": tools_needed}
-
-    # --- Single tool ---
-    tool_name = route.get("tool")
-    arguments = {k: v for k, v in route.items() if k != "tool"}
-
-    duration_ms = (time.time() - start_time) * 1000
-    log_decision_simple(
-        message_text,
-        route,
-        routing_method or "llm",
-        duration_ms,
-        original_query,
-        enhanced_query
-    )
-    logger.info(f"[DECISION] -> {tool_name}: {arguments}")
-    return {
-        "needs_mcp_tools": True,
-        "mcp_tools_needed": [{
-            "name": tool_name,
-            "arguments": arguments,
-            "id": f"{tool_name}_1"
-        }]
-    }
+        # 5. Default: response
+        dt.set_method("default")
+        dt.set_route("response")
+        return {
+            "route_key": None,
+            "needs_mcp_tools": False,
+            "ready_for_response": True,
+        }

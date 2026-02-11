@@ -7,17 +7,11 @@ load_dotenv()
 def load_config() -> Dict[str, Any]:
     return {
         "llm": {
-            "provider": os.getenv("LLM_PROVIDER", "google"),
-            "model": os.getenv("LLM_MODEL", "gemini-2.5-flash"),
+            "provider": os.getenv("LLM_PROVIDER", "bedrock"),
+            "model": os.getenv("LLM_MODEL", "claude-3.5-sonnet"),
             "temperature": float(os.getenv("LLM_TEMPERATURE", "0.7")),
-            "api_key": os.getenv("LLM_API_KEY"),
-            "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
-            "fallback": {
-                "provider": os.getenv("LLM_FALLBACK_PROVIDER", "ollama"),
-                "model": os.getenv("LLM_FALLBACK_MODEL", "llama3.2"),
-                "temperature": float(os.getenv("LLM_FALLBACK_TEMPERATURE", "0.7")),
-                "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-            } if os.getenv("LLM_FALLBACK_PROVIDER") else None
+            "region": os.getenv("AWS_REGION", "us-east-1"),
+            "max_tokens": int(os.getenv("BEDROCK_MAX_TOKENS", "4096")),
         },
         "mcp": {
             "servers": {
@@ -39,5 +33,11 @@ def load_config() -> Dict[str, Any]:
         },
         "logging": {
             "level": os.getenv("LOG_LEVEL", "INFO")
+        },
+        "langfuse": {
+            "enabled": bool(os.getenv("LANGFUSE_PUBLIC_KEY")),
+            "public_key": os.getenv("LANGFUSE_PUBLIC_KEY", ""),
+            "secret_key": os.getenv("LANGFUSE_SECRET_KEY", ""),
+            "host": os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com"),
         }
     }

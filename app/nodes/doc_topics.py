@@ -1,12 +1,12 @@
 import json
 import os
 from typing import Any, Dict, List
-from unittest import result
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.utils import llm_factory
 from app.utils.logger import get_logger
+from app.utils.observability import observe_node
 from app.utils.state import AgentState
 from config import load_config
 
@@ -89,10 +89,7 @@ def _preview_text(value: Any, limit: int = 1000) -> str:
 
 
 def _fix_mojibake(text: str) -> str:
-    """
-    Best-effort fix for common UTF-8 mojibake (e.g., 'Ã©' -> 'é').
-    If decoding fails, return original text unchanged.
-    """
+    """Fix common UTF-8 mojibake (e.g. 'Ã©' → 'é')."""
     if not text or "Ã" not in text:
         return text
     try:
@@ -101,6 +98,7 @@ def _fix_mojibake(text: str) -> str:
         return text
 
 
+@observe_node("doc_topics")
 async def doc_topics_node(state: AgentState) -> Dict[str, Any]:
     """Detect document topics using configured LLM and persist result in state."""
     messages = state.get("messages", [])
@@ -113,7 +111,7 @@ async def doc_topics_node(state: AgentState) -> Dict[str, Any]:
     request_text = request.get("text")
     text = None
 
-    # Always prioritize context.text when present (tasked and non-tasked doc flows).
+    # Prioritize context.text when present
     if isinstance(context_text, str) and context_text.strip():
         text = context_text.strip()
     elif isinstance(request_text, str) and request_text.strip():

@@ -1,11 +1,12 @@
 from typing import Dict, Any
 from langchain_core.messages import HumanMessage
 from app.utils.state import AgentState
+from app.utils.observability import observe_node
 
+
+@observe_node("process_input")
 async def process_input_node(state: AgentState) -> Dict[str, Any]:
-    """
-    Simple example: Just clean the input message
-    """
+    """Clean the input message."""
     messages = state.get("messages", [])
     
     if not messages:
@@ -14,7 +15,7 @@ async def process_input_node(state: AgentState) -> Dict[str, Any]:
     last_message = messages[-1]
     
     if isinstance(last_message, HumanMessage):
-        # Simple: just strip whitespace
+        # Strip whitespace
         cleaned = last_message.content.strip()
         return {
             "messages": [HumanMessage(content=cleaned)]

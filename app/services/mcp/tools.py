@@ -147,7 +147,6 @@ def fetch_preferences(user_id: str) -> List[dict]:
 @register_tool
 def get_user_history(*args, **kwargs) -> List[dict]:
     """Mock implementation for history retrieval if real one is missing."""
-    # In a real integration, this would call the history MCP server
     return []
 
 @register_tool

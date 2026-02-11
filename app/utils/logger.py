@@ -10,7 +10,8 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     
     logger = logging.getLogger(name)
     logger.setLevel(level)
-    
+    logger.propagate = False
+
     if not logger.handlers:
         handler = logging.StreamHandler(sys.stderr)
         handler.setLevel(level)
@@ -24,5 +25,5 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     _loggers[name] = logger
     return logger
 
-# FIX: Create a default 'logger' instance that can be imported directly
+# Default logger for direct import
 logger = get_logger("app")

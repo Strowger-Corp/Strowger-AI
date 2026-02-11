@@ -23,6 +23,9 @@ mcp = ">=1.0.0"
 python-dotenv = ">=1.0.0"
 supabase = ">=2.0.0"
 
+# Observability
+langfuse = ">=2.0.0"
+
 # LLM Providers (Required for REAL mode)
 anthropic = ">=0.78.0"
 openai = ">=1.0.0"

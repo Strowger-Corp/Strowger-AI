@@ -6,6 +6,7 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+tests/
 downloads/
 eggs/
 .eggs/
@@ -68,5 +69,4 @@ __pycache__/
 # Chroma vector database
 data/chroma_db/
 
-# Test files
-test_real_embeddings.py
+

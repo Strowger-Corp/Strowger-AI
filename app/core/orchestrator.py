@@ -219,7 +219,7 @@ def get_orchestrator_instance() -> Orchestrator:
 
 def run_workflow(
     context: str,
-    top_k: int = 3,
+    top_k: int = 50,
     mode: str = "mock",
     user_id: Optional[str] = None,
     mock_data_path: Optional[str] = None,
@@ -295,7 +295,7 @@ class GraphState:
     user_id: str = "default"
 
     # Configuration
-    top_k: int = 5
+    top_k: int = 50
     use_embeddings: bool = True
     use_feedback: bool = True
     use_reasoning: bool = True
@@ -480,7 +480,7 @@ class LangGraphOrchestrator:
         state = GraphState(
             query=query,
             user_id=user_id,
-            top_k=kwargs.get("top_k", 5),
+            top_k=kwargs.get("top_k", 50),
             use_embeddings=kwargs.get("use_embeddings", True),
             use_feedback=kwargs.get("use_feedback", True),
             use_reasoning=kwargs.get("use_reasoning", True),

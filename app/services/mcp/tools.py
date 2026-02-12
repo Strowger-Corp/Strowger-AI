@@ -5,8 +5,9 @@ from typing import Dict, Callable, Any, List, Optional
 MODE = os.getenv("STROWGER_MODE", "mock")
 
 # Mock DB storage for local dev
-MOCK_NOTES_DB = [] 
+MOCK_NOTES_DB = []
 MOCK_PREFS_DB = []
+MOCK_HISTORY_DB = []
 
 # Lazy load Supabase to prevent import errors in Mock mode
 _supabase_client = None
@@ -140,6 +141,60 @@ def fetch_preferences(user_id: str) -> List[dict]:
             response = client.table("user_preferences").select("*").eq("user_id", user_id).execute()
             return response.data
     return [p for p in MOCK_PREFS_DB if p["user_id"] == user_id]
+
+# --- History Tools ---
+
+@register_tool
+def create_history(
+    user_id: str,
+    text: str,
+    metadata: Optional[dict] = None,
+    embedding: Optional[List[float]] = None,
+    category: Optional[str] = None,
+    tags: Optional[List[str]] = None,
+) -> List[dict]:
+   
+    if MODE == "real":
+        client = _get_supabase()
+        if client:
+            # 1. Insert into user_history (clean text + metadata)
+            history_data = {
+                "user_id": user_id,
+                "text": text,
+                "metadata": metadata or {},
+            }
+            if category:
+                history_data["category"] = category
+            if tags:
+                history_data["tags"] = tags
+
+            response = client.table("user_history").insert(history_data).execute()
+            history_record = response.data[0] if response.data else None
+
+            # 2. Insert enriched embedding into embeddings table
+            if history_record and embedding:
+                embedding_data = {
+                    "history_id": history_record["id"],
+                    "model": "all-MiniLM-L6-v2",
+                    "embedding": embedding,
+                }
+                client.table("embeddings").insert(embedding_data).execute()
+
+            return response.data
+
+    # Mock save
+    entry = {
+        "id": f"mock_history_{len(MOCK_HISTORY_DB)}",
+        "user_id": user_id,
+        "text": text,
+        "metadata": metadata or {},
+        "category": category,
+        "tags": tags or [],
+        "embedding": embedding,
+    }
+    MOCK_HISTORY_DB.append(entry)
+    return [entry]
+
 
 # --- Legacy/History Tools (Placeholders to keep existing app working) ---
 # These ensure that if the server tries to call them, they don't crash the system.

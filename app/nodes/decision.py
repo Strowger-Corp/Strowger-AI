@@ -20,6 +20,7 @@ _CALENDAR_KEYWORDS = [
     "agenda", "calendrier", "calendar", "événement", "event",
     "réunion", "reunion", "meeting", "rendez-vous", "rdv",
     "planifier", "planifie", "schedule",
+    "rappel", "reminder", "bientot", "bientôt", "soon", "upcoming", "prochain", "next", 
 ]
 
 # Keyword fallback — doc analysis
@@ -192,7 +193,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
 
         "Available routes:\n"
         "- route=web_search: Search the web for information, news, facts. Add \"query\":\"enhanced search terms\".\n"
-        "- route=calendar_list: Show upcoming events from user's calendar. Add \"time_min\", optionally \"time_max\", \"max_results\".\n"
+        "- route=calendar_list: Show ALL upcoming events for a DATE RANGE (today, this week, next month). For VIEWING full agenda/schedule.\n"
+        "- route=calendar_reminder: Get IMMINENT meetings (next 2 hours) with smart context (priority, participants, location). Use for \"bientôt\", \"soon\", \"prochaines heures\", \"what's next\", \"coming up\". Add optionally \"hours_ahead\" (default 2).\n"
         "- route=calendar_create: Add a new event. Add \"summary\":\"short title\", \"start_time\":\"relative or ISO\". Optionally \"end_time\", \"description\", \"location\".\n"
         "- route=calendar_update: Modify an existing event. Add \"summary\":\"title\" and changed fields.\n"
         "- route=calendar_delete: Remove an event. Add \"summary\":\"title\" or \"event_id\".\n"
@@ -256,6 +258,10 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- \"bonjour\" -> {\"route\": \"response\", \"confidence\": 0.99}\n"
         "- \"c'est quoi le prix du bitcoin?\" -> {\"route\": \"web_search\", \"query\": \"prix bitcoin cours actuel " + today[:4] + "\", \"confidence\": 0.95}\n"
         f"- \"montre mon agenda de demain\" -> {{\"route\": \"calendar_list\", \"time_min\": \"{tomorrow}\", \"confidence\": 0.95}}\n"
+        "- \"qu'ai-je bientôt ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
+        "- \"qu'ai-je dans les 2 prochaines heures ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
+        "- \"quelles sont mes reunions imminentes ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
+        "- \"what do I have coming up soon ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
         "- \"ajoute une reunion lundi a 14h intitule Daily\" -> {\"route\": \"calendar_create\", \"summary\": \"Daily\", \"start_time\": \"lundi a 14h\", \"confidence\": 0.95}\n"
         "- \"supprime la reunion Daily\" -> {\"route\": \"calendar_delete\", \"summary\": \"Daily\", \"confidence\": 0.9}\n"
         "- \"quels sont mes meetings importants cette semaine\" -> {\"route\": \"calendar_prioritize\", \"time_min\": \"aujourd'hui\", \"time_max\": \"dimanche\", \"confidence\": 0.95}\n"

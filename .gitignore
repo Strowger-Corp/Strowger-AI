@@ -29,6 +29,7 @@ env.bak/
 venv.bak/
 
 doc_rania/
+tests/
 .idea/
 .vscode/
 *.swp

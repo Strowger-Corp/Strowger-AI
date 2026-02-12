@@ -968,6 +968,127 @@ async def calendar_prioritize_handler(
     except Exception as e:
         logger.error(f"[CALENDAR] Prioritize failed: {e}")
         return f"Erreur lors de la priorisation: {str(e)}"
+    
+
+def _get_upcoming_events(hours_ahead: float = 2.0, max_results: int = 10) -> list:
+    """
+    Fetch events starting within the next `hours_ahead` hours.
+    Returns list of event dicts enriched with priority_score and priority_reason.
+
+    Sync function — meant to be called inside asyncio.to_thread().
+    """
+    service = _get_calendar_service()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    time_min = now.isoformat()
+    time_max = (now + datetime.timedelta(hours=hours_ahead)).isoformat()
+
+    events_result = service.events().list(
+        calendarId="primary",
+        timeMin=time_min,
+        timeMax=time_max,
+        maxResults=max_results,
+        singleEvents=True,
+        orderBy="startTime",
+    ).execute()
+
+    events = events_result.get("items", [])
+
+    for event in events:
+        event["priority_score"] = _calculate_priority_score(event)
+        event["priority_reason"] = _build_priority_reason(event, event["priority_score"])
+
+    # Sort by start time (soonest first), then by priority
+    events.sort(key=lambda e: (-e["priority_score"], e.get("start", {}).get("dateTime", "")))
+    return events
+
+
+def _format_reminder(event: dict) -> str:
+    summary = event.get("summary", "Sans titre")
+    score = event.get("priority_score", 0)
+    reason = event.get("priority_reason", "")
+
+    # Emoji priority
+    if score >= 70:
+        priority_emoji = "\U0001f534"       # rouge
+    elif score >= 40:
+        priority_emoji = "\U0001f7e0"       # orange
+    else:
+        priority_emoji = "\U0001f7e2"       # vert
+
+    # Time until event
+    start_str = (event.get("start") or {}).get("dateTime")
+    if start_str:
+        try:
+            start_dt = datetime.datetime.fromisoformat(start_str.replace("Z", "+00:00"))
+            now = datetime.datetime.now(datetime.timezone.utc)
+            delta = start_dt - now
+            minutes_until = int(delta.total_seconds() / 60)
+            if minutes_until <= 0:
+                time_text = "maintenant"
+            elif minutes_until < 60:
+                time_text = f"dans {minutes_until} min"
+            else:
+                hours = minutes_until // 60
+                mins = minutes_until % 60
+                time_text = f"dans {hours}h{mins:02d}"
+        except (ValueError, TypeError):
+            time_text = "bient\u00f4t"
+    else:
+        time_text = "bient\u00f4t"
+
+    lines = [f"\u23f0 {time_text} \u2014 {summary} ({priority_emoji} {score}/100)"]
+
+    # Attendees
+    attendees = event.get("attendees") or []
+    if attendees:
+        emails = [a.get("email", "?") for a in attendees[:3]]
+        suffix = f" +{len(attendees) - 3} autres" if len(attendees) > 3 else ""
+        lines.append(f"\U0001f465 {len(attendees)} participants ({', '.join(emails)}{suffix})")
+
+    # Location
+    location = event.get("location")
+    if location:
+        lines.append(f"\U0001f4cd {location}")
+
+    # Description (first 100 chars)
+    description = event.get("description", "")
+    if description:
+        desc_short = description[:100] + ("..." if len(description) > 100 else "")
+        lines.append(f"\U0001f4dd {desc_short}")
+
+    # Priority reason
+    if reason and reason != "evenement standard":
+        lines.append(f"\U0001f4a1 Priorit\u00e9: {reason}")
+
+    return "\n".join(lines)
+
+
+
+async def calendar_reminder_handler(
+    hours_ahead: float = 2.0,
+    max_results: int = 5,
+) -> str:
+    """
+    Check for meetings in the next `hours_ahead` hours and return
+    contextual reminders sorted by priority.
+    """
+
+    def _check():
+        events = _get_upcoming_events(hours_ahead=hours_ahead, max_results=max_results)
+        if not events:
+            return f"Aucune r\u00e9union dans les {hours_ahead:.0f} prochaines heures."
+
+        reminders = [_format_reminder(e) for e in events]
+        header = f"\U0001f514 {len(events)} r\u00e9union(s) dans les {hours_ahead:.0f}h \u00e0 venir :\n"
+        return header + "\n\n".join(reminders)
+
+    try:
+        result = await asyncio.to_thread(_check)
+        logger.info(f"[CALENDAR] Reminder check: {hours_ahead}h ahead")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] Reminder check failed: {e}")
+        return f"Erreur lors de la v\u00e9rification des rappels: {str(e)}"
 # ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
@@ -1035,6 +1156,20 @@ _PRIORITIZE_SCHEMA = {
     "required": []
 }
 
+_REMINDER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "hours_ahead": {
+            "type": "number",
+            "description": "How many hours ahead to check (default 2.0)"
+        },
+        "max_results": {
+            "type": "integer",
+            "description": "Max events to show (default 5)"
+        }
+    },
+    "required": []
+}
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
@@ -1055,7 +1190,7 @@ def setup_google_calendar():
 
     server.register_tool(
         name="calendar_list",
-        description="List upcoming calendar events. Use when user asks to see their agenda.",
+        description="List calendar events for a specific date range or period (today, this week, next month). Use when user wants to VIEW their full agenda or schedule.",
         handler=calendar_list_events,
         input_schema=_LIST_SCHEMA
     )
@@ -1093,4 +1228,11 @@ def setup_google_calendar():
         description="Prioritize calendar events by importance. Use when user asks which meetings are most important.",
         handler=calendar_prioritize_handler,
         input_schema=_PRIORITIZE_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_reminder",
+        description="Get IMMINENT meetings (next 2 hours) with smart context: priority, participants, location. Use when user asks 'what's SOON/NEXT/BIENTÔT', 'upcoming meetings', 'what do I have coming up', 'reminder'. NOT for viewing full agenda.",
+        handler=calendar_reminder_handler,
+        input_schema=_REMINDER_SCHEMA
     )

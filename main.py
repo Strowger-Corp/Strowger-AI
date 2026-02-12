@@ -1,6 +1,6 @@
 import uvicorn
-from app.api.app import app  
-from config import load_config
+from config import load_config  # IMPORTANT: load .env BEFORE any app imports
+from app.api.app import app
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)

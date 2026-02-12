@@ -1,4 +1,6 @@
 import os
+import json
+import base64
 import datetime
 import asyncio
 import re
@@ -16,8 +18,70 @@ logger = get_logger(__name__)
 # Configuration
 # ---------------------------------------------------------------------------
 SCOPES = [os.getenv("GOOGLE_CALENDAR_SCOPES", "https://www.googleapis.com/auth/calendar")]
-CREDENTIALS_FILE = os.getenv("GOOGLE_CALENDAR_CREDENTIALS_FILE", "credentials.json")
-TOKEN_FILE = os.getenv("GOOGLE_CALENDAR_TOKEN_FILE", "token.json")
+
+# Load base64-encoded credentials from env vars and decode
+CREDENTIALS_JSON_B64 = os.getenv("GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64")
+TOKEN_JSON_B64 = os.getenv("GOOGLE_CALENDAR_TOKEN_JSON_BASE64")
+
+CREDENTIALS_JSON = None
+TOKEN_JSON = None
+
+if CREDENTIALS_JSON_B64:
+    try:
+        CREDENTIALS_JSON = base64.b64decode(CREDENTIALS_JSON_B64).decode('utf-8')
+    except Exception as e:
+        logger.error(f"[CALENDAR] Failed to decode CREDENTIALS_JSON_BASE64: {e}")
+
+if TOKEN_JSON_B64:
+    try:
+        TOKEN_JSON = base64.b64decode(TOKEN_JSON_B64).decode('utf-8')
+    except Exception as e:
+        logger.error(f"[CALENDAR] Failed to decode TOKEN_JSON_BASE64: {e}")
+
+# Project root for .env updates
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
+
+# Diagnostic: Log env var status at module load
+logger.info("[CALENDAR] Configuration loaded from base64 env vars:")
+logger.info(f"  - Credentials: {'✓ loaded' if CREDENTIALS_JSON else '✗ failed'} ({len(CREDENTIALS_JSON) if CREDENTIALS_JSON else 0} chars)")
+logger.info(f"  - Token: {'✓ loaded' if TOKEN_JSON else '✗ failed'} ({len(TOKEN_JSON) if TOKEN_JSON else 0} chars)")
+
+
+def _update_token_in_env(new_token_json: str) -> bool:
+    """
+    Update GOOGLE_CALENDAR_TOKEN_JSON_BASE64 in .env file with new token.
+    Encodes the token to base64 before saving.
+
+    Returns True if successful, False otherwise.
+    """
+    if not os.path.exists(ENV_PATH):
+        logger.warning(f"[CALENDAR] .env file not found at {ENV_PATH}, cannot auto-save token")
+        return False
+
+    try:
+        with open(ENV_PATH, 'r') as f:
+            env_content = f.read()
+
+        # Encode token to base64
+        token_b64 = base64.b64encode(new_token_json.encode('utf-8')).decode('utf-8')
+
+        # Replace the GOOGLE_CALENDAR_TOKEN_JSON_BASE64 line
+        pattern = r'GOOGLE_CALENDAR_TOKEN_JSON_BASE64=.*'
+        replacement = f"GOOGLE_CALENDAR_TOKEN_JSON_BASE64={token_b64}"
+
+        if re.search(pattern, env_content):
+            new_content = re.sub(pattern, replacement, env_content)
+            with open(ENV_PATH, 'w') as f:
+                f.write(new_content)
+            logger.info("[CALENDAR] ✓ Token auto-saved to .env as base64 (restart server to use)")
+            return True
+        else:
+            logger.warning("[CALENDAR] GOOGLE_CALENDAR_TOKEN_JSON_BASE64 not found in .env, cannot auto-update")
+            return False
+    except Exception as e:
+        logger.error(f"[CALENDAR] Failed to auto-save token to .env: {e}")
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -27,33 +91,71 @@ def _get_calendar_service():
     """
     Authenticate and return a Google Calendar service object.
 
+    Loads base64-encoded credentials from env vars:
+    - GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64
+    - GOOGLE_CALENDAR_TOKEN_JSON_BASE64
+
     First run: opens browser for OAuth consent.
-    Subsequent runs: uses saved token.json.
+    Subsequent runs: uses saved token (auto-refreshed if expired).
 
     Why this pattern:
     - OAuth 2.0 requires user consent the first time
-    - token.json stores the refresh token for subsequent calls
+    - Token (refresh token) is stored for subsequent calls
     - Refresh happens automatically when token expires
+    - No external files needed - everything in .env
     """
     creds = None
 
-    # Check if we have a saved token
-    if os.path.exists(TOKEN_FILE):
-        creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
+    # Load token from env var (base64-decoded JSON)
+    if TOKEN_JSON:
+        try:
+            token_data = json.loads(TOKEN_JSON)
+            creds = Credentials.from_authorized_user_info(token_data, SCOPES)
+            logger.info("[CALENDAR] Token loaded from .env")
+        except (json.JSONDecodeError, ValueError) as e:
+            logger.warning(f"[CALENDAR] Failed to parse token: {e}")
 
     # If no valid credentials, authenticate
+    token_was_refreshed = False
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             # Token expired but we have refresh token → refresh
+            logger.info("[CALENDAR] Refreshing expired token...")
             creds.refresh(Request())
+            token_was_refreshed = True
         else:
             # No token → full OAuth flow (opens browser)
-            flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, SCOPES)
-            creds = flow.run_local_server(port=0, access_type='offline', prompt='consent')
+            logger.info("[CALENDAR] No valid token, starting OAuth flow...")
 
-        # Save the token for next time
-        with open(TOKEN_FILE, "w") as token:
-            token.write(creds.to_json())
+            # Load credentials from env var (base64-decoded JSON)
+            if CREDENTIALS_JSON:
+                try:
+                    creds_data = json.loads(CREDENTIALS_JSON)
+                    flow = InstalledAppFlow.from_client_config(creds_data, SCOPES)
+                    logger.info("[CALENDAR] Credentials loaded from .env")
+                except (json.JSONDecodeError, ValueError) as e:
+                    raise ValueError(f"Invalid credentials in .env: {e}")
+            else:
+                raise FileNotFoundError(
+                    "No Google Calendar credentials found in .env. "
+                    "Please set GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64. "
+                    "See .env.example for details."
+                )
+
+            creds = flow.run_local_server(port=0, access_type='offline', prompt='consent')
+            logger.info("[CALENDAR] OAuth flow completed successfully")
+            token_was_refreshed = True
+
+        # Save the token for next time (auto-save to .env as base64)
+        if token_was_refreshed:
+            new_token_json = creds.to_json()
+
+            if _update_token_in_env(new_token_json):
+                logger.info("[CALENDAR] ✓ Token auto-saved to .env (restart server to reload)")
+            else:
+                logger.warning("[CALENDAR] ⚠ Auto-save failed. Encode token manually:")
+                logger.info(f"[CALENDAR] Run: echo -n '{new_token_json}' | base64 -w 0")
+                logger.info("[CALENDAR] Then update token in .env")
 
     return build("calendar", "v3", credentials=creds)
 

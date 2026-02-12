@@ -1,5 +1,5 @@
 import uvicorn
-from app.main import app
+from app.api.app import app  
 from config import load_config
 from app.utils.logger import get_logger
 

@@ -50,7 +50,7 @@ class MCPServer:
     def register_tool(self, name: str, description: str, handler: callable, input_schema: Dict[str, Any] = None):
         """
         Register a custom tool.
-        
+
         TODO: Add tool validation, schema validation
         """
         self.tool_registry.register_tool(name, description, handler, input_schema)

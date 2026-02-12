@@ -16,6 +16,7 @@ from app.services.mcp.google_calendar import (
     calendar_delete_event,
     calendar_update_event,
     calendar_search_events,
+    calendar_prioritize_handler,
 )
 
 # Create API router
@@ -121,6 +122,11 @@ class ProcessRequest(BaseModel):
     session_id: Optional[str] = None
     context: Optional[Dict] = {}
 
+class CalendarPrioritizeRequest(BaseModel):
+    """Request to prioritize calendar events."""
+    time_min: Optional[str] = None
+    time_max: Optional[str] = None
+    max_results: int = 10
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
@@ -273,6 +279,15 @@ def recommend(request: RecommendationRequest) -> RecommendationResponse:
             mode=config['mode'],
         )
 
+@router.post("/calendar/events/prioritize")
+async def prioritize_calendar_events(request: CalendarPrioritizeRequest) -> Dict:
+    """Prioritize calendar events by importance score."""
+    result = await calendar_prioritize_handler(
+        time_min=request.time_min,
+        time_max=request.time_max,
+        max_results=request.max_results,
+    )
+    return {"status": "success", "result": result}
 
 # ============================================================================
 # PROCESS ENDPOINT (natural language → orchestrator with MCP tools)

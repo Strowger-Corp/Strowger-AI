@@ -134,6 +134,7 @@ _CALENDAR_ROUTE_TO_TOOL = {
     "calendar_delete": "calendar_delete",
     "calendar_update": "calendar_update",
     "calendar_search": "calendar_search",
+    "calendar_prioritize": "calendar_prioritize", 
 }
 
 _CALENDAR_ARG_KEYS = {
@@ -142,6 +143,7 @@ _CALENDAR_ARG_KEYS = {
     "calendar_delete": ["event_id", "summary", "time_min", "start_time"],
     "calendar_update": ["summary", "start_time", "end_time", "description", "location"],
     "calendar_search": ["query", "max_results"],
+    "calendar_prioritize": ["time_min", "time_max", "max_results"],
 }
 
 
@@ -186,6 +188,7 @@ _VALID_ROUTES = {
     "doc_topics", "doc_structure", "doc_deadlines", "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
+    "calendar_prioritize", 
 }
 
 
@@ -213,6 +216,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- route=calendar_update: Modify an existing event. Add \"summary\":\"title\" and changed fields.\n"
         "- route=calendar_delete: Remove an event. Add \"summary\":\"title\" or \"event_id\".\n"
         "- route=calendar_search: Find a specific event by keyword. Add \"query\":\"keywords\".\n"
+        "- route=calendar_prioritize: Prioritize upcoming meetings by importance. Add optionally \"time_min\", \"time_max\", \"max_results\".\n"
         "- route=doc_topics: Extract TOPICS/THEMES from an attached document. Use when user asks about themes, subjects, \"de quoi ca parle\".\n"
         "- route=doc_structure: Extract STRUCTURE of an attached document (headings, sections, lists). Use when user asks about structure, plan, sommaire.\n"
         "- route=doc_deadlines: Extract DEADLINES and DUE DATES from an attached document. Use when user asks about deadlines, echeances, dates limites, urgencies.\n"
@@ -274,6 +278,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         f"- \"montre mon agenda de demain\" -> {{\"route\": \"calendar_list\", \"time_min\": \"{tomorrow}\", \"confidence\": 0.95}}\n"
         "- \"ajoute une reunion lundi a 14h intitule Daily\" -> {\"route\": \"calendar_create\", \"summary\": \"Daily\", \"start_time\": \"lundi a 14h\", \"confidence\": 0.95}\n"
         "- \"supprime la reunion Daily\" -> {\"route\": \"calendar_delete\", \"summary\": \"Daily\", \"confidence\": 0.9}\n"
+        "- \"quels sont mes meetings importants cette semaine\" -> {\"route\": \"calendar_prioritize\", \"time_min\": \"aujourd'hui\", \"time_max\": \"dimanche\", \"confidence\": 0.95}\n"
         "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
         "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
         "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n\n"

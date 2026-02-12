@@ -3,17 +3,22 @@ from typing import Dict, Any
 from langchain_core.language_models import BaseChatModel
 from langchain_aws import ChatBedrock
 from app.utils.logger import get_logger
-from app.utils.langfuse_integration import get_current_callbacks
 
 logger = get_logger(__name__)
 
 def get_llm(config: Dict[str, Any]) -> BaseChatModel:
-    """Create an AWS Bedrock LLM instance from config."""
+    """
+    Factory function to create AWS Bedrock LLM instances.
+
+    Supported provider: bedrock (AWS Bedrock).
+    Uses boto3 credentials from environment variables (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION).
+    """
     model = config.get("model", "claude-3.5-sonnet")
     temperature = config.get("temperature", 0.7)
     region = config.get("region", os.getenv("AWS_REGION", "us-east-1"))
 
-    # Map short names to full Bedrock model IDs
+    # Map common model names to direct model IDs (not inference profiles)
+    # Inference profiles (us.anthropic.*) require special permissions
     model_id = model
     if not model_id.startswith("us.") and not model_id.startswith("global.") and not model_id.startswith("anthropic.") and not model_id.startswith("amazon.") and not model_id.startswith("meta."):
         model_mapping = {
@@ -27,19 +32,18 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
             "claude-3-opus": "anthropic.claude-3-opus-20240229-v1:0",
             "claude-sonnet-4": "anthropic.claude-sonnet-4-20250514-v1:0",
             "claude-sonnet-4.5": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+            # Amazon Titan models (often activated by default)
             "titan": "amazon.titan-tg1-large",
             "titan-large": "amazon.titan-tg1-large",
             "nova-pro": "amazon.nova-pro-v1:0",
             "nova-lite": "amazon.nova-lite-v1:0",
             "nova-micro": "amazon.nova-micro-v1:0",
+            # Meta Llama models
             "llama3-8b": "meta.llama3-8b-instruct-v1:0",
             "llama3-70b": "meta.llama3-70b-instruct-v1:0",
             "llama3.1-8b": "meta.llama3-1-8b-instruct-v1:0",
         }
         model_id = model_mapping.get(model, model)
-
-    # Auto-inject Langfuse callbacks if a trace is active
-    callbacks = get_current_callbacks() or None
 
     return ChatBedrock(
         model_id=model_id,
@@ -47,13 +51,17 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
         model_kwargs={
             "temperature": temperature,
             "max_tokens": config.get("max_tokens", 4096)
-        },
-        callbacks=callbacks,
+        }
     )
 
 
 def get_llm_with_fallback(config: Dict[str, Any]) -> BaseChatModel:
-    """Get LLM with automatic fallback on quota/rate limit errors."""
+    """
+    Get LLM with automatic fallback support.
+
+    If fallback config is provided, returns a FallbackLLM wrapper that
+    automatically switches to fallback on quota/rate limit errors.
+    """
     fallback_config = config.get("fallback")
     primary_llm = get_llm(config)
 
@@ -65,7 +73,7 @@ def get_llm_with_fallback(config: Dict[str, Any]) -> BaseChatModel:
 
 
 class FallbackLLM(BaseChatModel):
-    """LLM wrapper that falls back to secondary on quota/rate errors."""
+    """LLM wrapper that falls back to secondary LLM on quota/rate errors."""
     primary: BaseChatModel
     fallback: BaseChatModel
     primary_name: str

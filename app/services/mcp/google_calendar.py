@@ -157,8 +157,8 @@ def _parse_datetime(date_str: str) -> datetime.datetime:
     date_str = date_str.strip().lower()
     now = datetime.datetime.now()
 
-    # "demain à 14h" or "demain à 14h30" or "aujourd'hui à 10h"
-    match = re.match(r"(demain|aujourd'hui|today|tomorrow)\s*(?:à|at)?\s*(\d{1,2})h(\d{2})?", date_str)
+    # "demain à 14h" or "demain a 14h" or "demain at 14h30" or "aujourd'hui à 10h"
+    match = re.match(r"(demain|aujourd'hui|today|tomorrow)\s*(?:à|a|at)?\s*(\d{1,2})h(\d{2})?", date_str)
     if match:
         day_word, hour, minute = match.groups()
         hour = int(hour)
@@ -258,7 +258,7 @@ def _parse_datetime(date_str: str) -> datetime.datetime:
     weekday_pattern = r"(?:ce\s+|le\s+|this\s+|next\s+|prochain\s+|dernier\s+|last\s+)?" \
                       r"(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday)" \
                       r"(?:\s+(?:prochain|next|dernier|last))?" \
-                      r"(?:\s+(?:à|at)\s+(\d{1,2})(?:h|:)?(\d{2})?)?"
+                      r"(?:\s+(?:à|a|at)\s+(\d{1,2})(?:h|:)?(\d{2})?)?"
 
     match = re.match(weekday_pattern, date_str)
     if match:
@@ -676,6 +676,196 @@ async def calendar_update_event(
         return f"Erreur lors de la modification: {str(e)}"
 
 
+def _calculate_priority_score(event: dict) -> int:
+    """
+    Calculate a priority score (0-100) for a calendar event.
+
+    Factors:
+    - High-priority keywords in summary (+20 per keyword, max 40)
+    - Number of attendees (+5 per attendee, max 30)
+    - Duration > 1h (+15), > 2h (+25)
+    - Time proximity: within 24h (+10), within 2h (+20)
+
+    Returns:
+        int: Score 0-100, clamped.
+    """
+    score = 10  # base score for any event
+
+    summary = (event.get("summary") or "").lower()
+
+    # --- Factor 1: High-priority keywords ---
+    high_priority_keywords = [
+        "urgent", "ceo", "critical", "emergency",
+        "deadline", "important", "prioritaire", "critique",
+        "board", "investor", "client", "review",
+    ]
+    keyword_bonus = 0
+    for kw in high_priority_keywords:
+        if kw in summary:
+            keyword_bonus += 20
+    score += min(keyword_bonus, 40)  # cap at 40
+
+    # --- Factor 2: Attendee count ---
+    attendees = event.get("attendees") or []
+    attendee_bonus = len(attendees) * 5
+    score += min(attendee_bonus, 30)  # cap at 30
+
+    # --- Factor 3: Duration ---
+    start_str = (event.get("start") or {}).get("dateTime")
+    end_str = (event.get("end") or {}).get("dateTime")
+    if start_str and end_str:
+        try:
+            start_dt = datetime.datetime.fromisoformat(start_str.replace("Z", "+00:00"))
+            end_dt = datetime.datetime.fromisoformat(end_str.replace("Z", "+00:00"))
+            duration_minutes = (end_dt - start_dt).total_seconds() / 60
+            if duration_minutes >= 120:
+                score += 25
+            elif duration_minutes >= 60:
+                score += 15
+        except (ValueError, TypeError):
+            pass
+
+    # --- Factor 4: Time proximity ---
+    if start_str:
+        try:
+            start_dt = datetime.datetime.fromisoformat(start_str.replace("Z", "+00:00"))
+            now = datetime.datetime.now(datetime.timezone.utc)
+            hours_until = (start_dt - now).total_seconds() / 3600
+            if 0 < hours_until <= 2:
+                score += 20
+            elif 0 < hours_until <= 24:
+                score += 10
+        except (ValueError, TypeError):
+            pass
+
+    return max(0, min(score, 100))
+
+
+def _format_prioritized_events(events: list) -> str:
+    """
+    Format events with priority emoji and score, sorted by priority (highest first).
+
+    Emoji mapping:
+    - score >= 70 : rouge (haute priorite)
+    - score >= 40 : orange (moyenne)
+    - score < 40  : vert (basse)
+    """
+    # Sort by priority_score descending
+    sorted_events = sorted(events, key=lambda e: e.get("priority_score", 0), reverse=True)
+
+    lines = []
+    for event in sorted_events:
+        score = event.get("priority_score", 0)
+        summary = event.get("summary", "Sans titre")
+
+        # Emoji based on score
+        if score >= 70:
+            emoji = "\U0001f534"   # rouge
+        elif score >= 40:
+            emoji = "\U0001f7e0"   # orange
+        else:
+            emoji = "\U0001f7e2"   # vert
+
+        # Start date/time
+        start = event.get("start", {})
+        start_display = start.get("dateTime", start.get("date", "?"))
+
+        # Priority reason
+        reason = event.get("priority_reason", "")
+        reason_text = f" -- {reason}" if reason else ""
+
+        lines.append(f"{emoji} [{score}/100] {summary} | {start_display}{reason_text}")
+
+    header = "\U0001f4ca \u00c9v\u00e9nements prioris\u00e9s :\n"
+    return header + "\n".join(lines)
+
+
+def _build_priority_reason(event: dict, score: int) -> str:
+    """Generate a short human-readable reason for the priority score."""
+    reasons = []
+    summary = (event.get("summary") or "").lower()
+
+    # Keywords
+    for kw in ["urgent", "ceo", "critical", "deadline", "client", "investor"]:
+        if kw in summary:
+            reasons.append(f"mot-cle: {kw}")
+            break
+
+    # Attendees
+    attendees = event.get("attendees") or []
+    if len(attendees) >= 5:
+        reasons.append(f"{len(attendees)} participants")
+
+    # Duration
+    start_str = (event.get("start") or {}).get("dateTime")
+    end_str = (event.get("end") or {}).get("dateTime")
+    if start_str and end_str:
+        try:
+            s = datetime.datetime.fromisoformat(start_str.replace("Z", "+00:00"))
+            e = datetime.datetime.fromisoformat(end_str.replace("Z", "+00:00"))
+            mins = (e - s).total_seconds() / 60
+            if mins >= 120:
+                reasons.append(f"duree: {int(mins)}min")
+        except (ValueError, TypeError):
+            pass
+
+    if not reasons:
+        reasons.append("evenement standard")
+
+    return ", ".join(reasons)
+
+
+async def calendar_prioritize_handler(
+    time_min: str = None,
+    time_max: str = None,
+    max_results: int = 10,
+) -> str:
+    """
+    Fetch calendar events, score each by priority, return sorted list.
+    """
+
+    def _prioritize():
+        service = _get_calendar_service()
+
+        # Parse dates (reuse existing _parse_datetime)
+        if time_min:
+            start = _parse_datetime(time_min).isoformat() + "Z"
+        else:
+            start = datetime.datetime.utcnow().isoformat() + "Z"
+
+        if time_max:
+            end = _parse_datetime(time_max).isoformat() + "Z"
+        else:
+            end = (datetime.datetime.utcnow() + datetime.timedelta(days=7)).isoformat() + "Z"
+
+        events_result = service.events().list(
+            calendarId="primary",
+            timeMin=start,
+            timeMax=end,
+            maxResults=max_results,
+            singleEvents=True,
+            orderBy="startTime",
+        ).execute()
+
+        events = events_result.get("items", [])
+        if not events:
+            return "Aucun evenement trouve pour cette periode."
+
+        # Score each event
+        for event in events:
+            score = _calculate_priority_score(event)
+            event["priority_score"] = score
+            event["priority_reason"] = _build_priority_reason(event, score)
+
+        return _format_prioritized_events(events)
+
+    try:
+        result = await asyncio.to_thread(_prioritize)
+        logger.info(f"[CALENDAR] Prioritized {max_results} events")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] Prioritize failed: {e}")
+        return f"Erreur lors de la priorisation: {str(e)}"
 # ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
@@ -733,6 +923,15 @@ _UPDATE_SCHEMA = {
     "required": ["summary"]
 }
 
+_PRIORITIZE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "time_min": {"type": "string", "description": "Start date (ISO or relative: 'demain', 'cette semaine')"},
+        "time_max": {"type": "string", "description": "End date (optional)"},
+        "max_results": {"type": "integer", "description": "Max events to prioritize (default 10)"}
+    },
+    "required": []
+}
 
 # ---------------------------------------------------------------------------
 # Registration
@@ -785,4 +984,11 @@ def setup_google_calendar():
         description="Search calendar events by keyword. Use when user asks about a specific event.",
         handler=calendar_search_events,
         input_schema=_SEARCH_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_prioritize",
+        description="Prioritize calendar events by importance. Use when user asks which meetings are most important.",
+        handler=calendar_prioritize_handler,
+        input_schema=_PRIORITIZE_SCHEMA
     )

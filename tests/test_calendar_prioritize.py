@@ -84,6 +84,6 @@ async def test_calendar_prioritize_handler(mock_get_service):
 
     result = await calendar_prioritize_handler(time_min="aujourd'hui")
 
-    assert "Événements priorisés" in result
+    assert "📊 Événements priorisés" in result
     assert "CEO Meeting" in result
     assert "/100" in result  # Score format

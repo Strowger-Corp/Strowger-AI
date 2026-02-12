@@ -288,6 +288,7 @@ async def _route_with_llm(
     config: Dict[str, Any],
     message_text: str,
     context: Dict[str, Any],
+    tracker=None,
 ) -> Dict[str, Any]:
     """Single LLM call to decide routing."""
     llm_config = config.get("llm", {})
@@ -310,6 +311,17 @@ async def _route_with_llm(
         ]
     )
     raw_output = getattr(model_response, "content", model_response)
+
+    # Trace LLM prompt/response for Langfuse
+    if tracker is not None and hasattr(tracker, "set_llm_interaction"):
+        tracker.set_llm_interaction(
+            prompt_messages=[
+                {"role": "system", "content": system_prompt[:1000]},
+                {"role": "user", "content": user_prompt[:500]},
+            ],
+            raw_response=str(raw_output)[:1000],
+            model=llm_config.get("model", "unknown"),
+        )
     payload = _extract_json_payload(raw_output)
 
     # Multi-tool response
@@ -393,7 +405,7 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()
             try:
-                route_result = await _route_with_llm(config, last_message_text, context)
+                route_result = await _route_with_llm(config, last_message_text, context, tracker=dt)
             except Exception as e:
                 logger.warning(f"[DECISION] LLM routing failed ({e}), trying keyword fallback")
                 route_result = None
@@ -462,6 +474,14 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 route = fallback.get("route", "web_search")
                 dt.set_method("keyword_fallback")
                 dt.set_route(route)
+
+                # Detect which keywords matched
+                lower = last_message_text.lower()
+                matched_kw = []
+                for kw_list in [_WEB_SEARCH_KEYWORDS, _CALENDAR_KEYWORDS, _DOC_TOPICS_KEYWORDS, _DOC_STRUCTURE_KEYWORDS]:
+                    matched_kw.extend([kw for kw in kw_list if kw in lower])
+                if matched_kw:
+                    dt.set_params({"keywords_detected": matched_kw[:5]})  # Limit to 5
 
                 if route == "doc_topics":
                     doc_request = _build_doc_request(context, last_message_text)

@@ -32,6 +32,13 @@ _DOC_STRUCTURE_KEYWORDS = [
     "headings", "titres", "sections", "paragraphes",
 ]
 
+_DOC_DEADLINES_KEYWORDS = [
+    "deadline", "deadlines", "due date", "due dates",
+    "echeance", "échéance", "échéances", "echeances",
+    "date limite", "dates limites", "délai", "delai",
+    "date butoir", "livraison", "rendu",
+]
+
 
 # Helpers
 
@@ -91,6 +98,16 @@ def _build_doc_structure_request(context: Dict[str, Any], message_text: str) -> 
     }
 
 
+def _build_doc_deadlines_request(context: Dict[str, Any], message_text: str) -> Dict[str, Any]:
+    """Build doc_deadlines request from context."""
+    return {
+        "text": context.get("text", "") or message_text,
+        "mode": context.get("mode", "fast"),
+        "language": context.get("language", "auto"),
+        "urgency_threshold": context.get("urgency_threshold", "low"),
+    }
+
+
 def _keyword_fallback(message_text: str) -> dict | None:
     """Keyword-based fallback routing."""
     lower = message_text.lower() if message_text else ""
@@ -98,6 +115,8 @@ def _keyword_fallback(message_text: str) -> dict | None:
         return {"route": "doc_topics"}
     if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
         return {"route": "doc_structure"}
+    if any(kw in lower for kw in _DOC_DEADLINES_KEYWORDS):
+        return {"route": "doc_deadlines"}
     if any(kw in lower for kw in _CALENDAR_KEYWORDS):
         return {"route": "calendar_list", "arguments": {}}
     if any(kw in lower for kw in _WEB_SEARCH_KEYWORDS):
@@ -164,7 +183,7 @@ def _tool_payload_to_mcp_call(tool_obj: Dict[str, Any], fallback_text: str, idx:
 # LLM router
 
 _VALID_ROUTES = {
-    "doc_topics", "doc_structure", "web_search", "response",
+    "doc_topics", "doc_structure", "doc_deadlines", "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
 }
@@ -196,6 +215,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- route=calendar_search: Find a specific event by keyword. Add \"query\":\"keywords\".\n"
         "- route=doc_topics: Extract TOPICS/THEMES from an attached document. Use when user asks about themes, subjects, \"de quoi ca parle\".\n"
         "- route=doc_structure: Extract STRUCTURE of an attached document (headings, sections, lists). Use when user asks about structure, plan, sommaire.\n"
+        "- route=doc_deadlines: Extract DEADLINES and DUE DATES from an attached document. Use when user asks about deadlines, echeances, dates limites, urgencies.\n"
         "- route=response: General conversation, greetings, math, coding, anything answerable without tools or documents.\n\n"
 
         "CRITICAL OUTPUT RULES:\n"
@@ -384,6 +404,17 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 "mcp_tools_needed": [],
             }
 
+        if task == "doc_deadlines":
+            dt.set_method("deterministic")
+            dt.set_route("doc_deadlines")
+            doc_request = _build_doc_deadlines_request(context, last_message_text)
+            return {
+                "route_key": "doc_deadlines",
+                "doc_deadlines_request": doc_request,
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
         # 3. LLM routing
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()
@@ -432,6 +463,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                         "mcp_tools_needed": [],
                     }
 
+                if route == "doc_deadlines":
+                    doc_request = _build_doc_deadlines_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_deadlines",
+                        "doc_deadlines_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
                 if route == "web_search":
                     query = route_result.get("query") or last_message_text
                     dt.set_params({"query": query})
@@ -472,6 +512,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                     return {
                         "route_key": "doc_structure",
                         "doc_structure_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "doc_deadlines":
+                    doc_request = _build_doc_deadlines_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_deadlines",
+                        "doc_deadlines_request": doc_request,
                         "needs_mcp_tools": False,
                         "mcp_tools_needed": [],
                     }

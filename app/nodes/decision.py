@@ -116,7 +116,8 @@ _CALENDAR_ROUTE_TO_TOOL = {
     "calendar_delete": "calendar_delete",
     "calendar_update": "calendar_update",
     "calendar_search": "calendar_search",
-    "calendar_prioritize": "calendar_prioritize", 
+    "calendar_prioritize": "calendar_prioritize",
+    "calendar_reminder": "calendar_reminder",
 }
 
 _CALENDAR_ARG_KEYS = {
@@ -126,6 +127,7 @@ _CALENDAR_ARG_KEYS = {
     "calendar_update": ["summary", "start_time", "end_time", "description", "location"],
     "calendar_search": ["query", "max_results"],
     "calendar_prioritize": ["time_min", "time_max", "max_results"],
+    "calendar_reminder": ["hours_ahead", "max_results"],
 }
 
 
@@ -170,7 +172,7 @@ _VALID_ROUTES = {
     "doc_topics", "doc_structure", "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
-    "calendar_prioritize", 
+    "calendar_prioritize", "calendar_reminder",
 }
 
 

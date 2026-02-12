@@ -122,6 +122,16 @@ def _extract_node_metrics(node_name: str, result: Dict[str, Any]) -> Dict[str, A
                 metrics["top_topic"] = topics[0].get("label", "unknown")
                 metrics["top_score"] = topics[0].get("score", 0)
 
+    elif node_name == "doc_recommend":
+        doc = result.get("doc_recommend_result")
+        if isinstance(doc, dict):
+            recs = doc.get("recommendations", [])
+            metrics["recommendations_count"] = len(recs)
+            if recs:
+                metrics["top_recommendation"] = recs[0].get("text", "")[:100]
+                metrics["top_score"] = recs[0].get("score", 0)
+            metrics["query_source"] = doc.get("source", "unknown")
+
     elif node_name == "decision":
         metrics["route"] = result.get("route_key")
         needs_mcp = result.get("needs_mcp_tools", False)

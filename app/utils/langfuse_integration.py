@@ -1,7 +1,7 @@
 """Langfuse integration (v3 SDK) — auto-tracing for all LLM calls."""
 
 import os
-from typing import Optional
+from typing import Any, Optional
 
 from app.utils.logger import get_logger
 
@@ -143,6 +143,42 @@ def create_event(name: str, input: Optional[dict] = None):
         client.create_event(name=name, input=input or {})
     except Exception as e:
         logger.debug(f"Failed to create Langfuse event: {e}")
+
+
+# LLM generation tracing
+
+def log_generation_on_span(
+    span,
+    name: str,
+    model: Optional[str] = None,
+    input: Optional[Any] = None,
+    output: Optional[Any] = None,
+    metadata: Optional[dict] = None,
+) -> None:
+    """Create a Langfuse generation (LLM call trace) as a child of the given span.
+
+    Args:
+        span: A Langfuse StatefulSpanClient (from start_as_current_span). None is safe.
+        name: Name of the generation (e.g. "decision-llm-routing").
+        model: LLM model name.
+        input: Prompt messages sent to the LLM.
+        output: Raw LLM response.
+        metadata: Optional extra metadata.
+    """
+    if span is None:
+        return
+    try:
+        gen = span.generation(
+            name=name,
+            model=model,
+            input=input,
+            output=output,
+            metadata=metadata or {},
+        )
+        if hasattr(gen, "end"):
+            gen.end()
+    except Exception as e:
+        logger.debug(f"Failed to log Langfuse generation: {e}")
 
 
 # LangChain callback

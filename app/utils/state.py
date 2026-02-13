@@ -19,6 +19,8 @@ class AgentState(TypedDict):
     doc_structure_request: Optional[Dict[str, Any]]
     doc_deadlines_result: Optional[Any]
     doc_deadlines_request: Optional[Dict[str, Any]]
+    email_classify_result: Optional[Any]
+    email_classify_request: Optional[Dict[str, Any]]
     route_key: Optional[str]
     config: Dict[str, Any]
     mcp_client: Any

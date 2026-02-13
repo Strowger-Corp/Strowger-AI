@@ -122,15 +122,6 @@ def _extract_node_metrics(node_name: str, result: Dict[str, Any]) -> Dict[str, A
                 metrics["top_topic"] = topics[0].get("label", "unknown")
                 metrics["top_score"] = topics[0].get("score", 0)
 
-    elif node_name == "doc_deadlines":
-        doc = result.get("doc_deadlines_result")
-        if isinstance(doc, dict):
-            deadlines = doc.get("deadlines", [])
-            metadata = doc.get("metadata", {})
-            metrics["total_deadlines"] = len(deadlines)
-            metrics["has_deadlines"] = metadata.get("has_deadlines", False)
-            metrics["urgency_summary"] = metadata.get("urgency_summary", {})
-
     elif node_name == "decision":
         metrics["route"] = result.get("route_key")
         needs_mcp = result.get("needs_mcp_tools", False)

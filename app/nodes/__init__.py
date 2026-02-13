@@ -3,7 +3,6 @@ from .mcp import mcp_tool_node
 from .decision import decision_node
 from .doc_topics import doc_topics_node
 from .doc_structure import doc_structure_node
-from .doc_deadlines import doc_deadlines_node
 from .response import response_node
 from .error import error_handler_node
 
@@ -13,7 +12,6 @@ __all__ = [
     "decision_node",
     "doc_topics_node",
     "doc_structure_node",
-    "doc_deadlines_node",
     "response_node",
-    "error_handler_node"
+    "error_handler_node",
 ]

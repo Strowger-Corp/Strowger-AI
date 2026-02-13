@@ -39,3 +39,4 @@ CREATE TABLE embeddings (
 
 CREATE INDEX idx_embeddings_history_id ON embeddings(history_id);
 CREATE INDEX idx_embeddings_model ON embeddings(model);
+

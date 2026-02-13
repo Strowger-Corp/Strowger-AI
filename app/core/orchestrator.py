@@ -201,7 +201,6 @@ class Orchestrator:
                     "mcp_tools_needed": [],
                     "doc_topics_request": None,
                     "doc_structure_request": None,
-                    "email_classify_request": None,
                     "route_key": None,
                     "error": None,
                 }
@@ -240,7 +239,6 @@ class Orchestrator:
             "mcp_tools_needed": [],
             "doc_topics_request": None,
             "doc_structure_request": None,
-            "email_classify_request": None,
             "route_key": None,
             "error": None,
         }

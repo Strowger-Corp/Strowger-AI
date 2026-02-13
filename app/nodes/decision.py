@@ -136,6 +136,8 @@ def _keyword_fallback(message_text: str) -> dict | None:
         return {"route": "doc_topics"}
     if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
         return {"route": "doc_structure"}
+    if any(kw in lower for kw in _DOC_DEADLINES_KEYWORDS):
+        return {"route": "doc_deadlines"}
     if any(kw in lower for kw in _CALENDAR_KEYWORDS):
         return {"route": "calendar_list", "arguments": {}}
     if any(kw in lower for kw in _WEB_SEARCH_KEYWORDS):

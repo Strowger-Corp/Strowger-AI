@@ -107,6 +107,15 @@ class CalendarSearchRequest(BaseModel):
     max_results: int = 10
 
 
+class ProcessDocDeadlinesRequest(BaseModel):
+    """Request to extract deadlines from a document."""
+    text: str
+    mode: str = "fast"
+    language: str = "auto"
+    urgency_threshold: str = "low"
+    session_id: Optional[str] = None
+
+
 class ProcessRequest(BaseModel):
     """Natural language request routed through the MCP orchestrator."""
     message: str
@@ -311,6 +320,35 @@ async def process_message(request: ProcessRequest) -> Dict:
         "message": request.message,
         "session_id": request.session_id,
         "context": request.context or {},
+    })
+    return {
+        "status": "error" if result.get("error") else "success",
+        "response": result.get("response", ""),
+    }
+
+
+# ============================================================================
+# DOCUMENT DEADLINES ENDPOINT
+# ============================================================================
+
+@router.post("/process/doc-deadlines")
+async def process_doc_deadlines(request: ProcessDocDeadlinesRequest) -> Dict:
+    """Extract deadlines and due dates from a document.
+
+    Example:
+        {"text": "Le rapport doit etre remis avant le 15 mars. La revue de code est pour vendredi."}
+    """
+    orchestrator = get_orchestrator_instance()
+    result = await orchestrator.process({
+        "message": "extract deadlines",
+        "session_id": request.session_id,
+        "context": {
+            "task": "doc_deadlines",
+            "text": request.text,
+            "mode": request.mode,
+            "language": request.language,
+            "urgency_threshold": request.urgency_threshold,
+        },
     })
     return {
         "status": "error" if result.get("error") else "success",

@@ -22,8 +22,8 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
     model_id = model
     if not model_id.startswith("us.") and not model_id.startswith("global.") and not model_id.startswith("anthropic.") and not model_id.startswith("amazon.") and not model_id.startswith("meta."):
         model_mapping = {
-            # Claude models (require activation)
-            "claude-3-5-sonnet-v2": "anthropic.claude-3-5-sonnet-20240620-v1:0",
+            "claude-3-5-sonnet-v2": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
+            "claude-3-5-sonnet-20241022-v2:0": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
             "claude-3-5-sonnet": "anthropic.claude-3-5-sonnet-20240620-v1:0",
             "claude-3.5-sonnet": "anthropic.claude-3-5-sonnet-20240620-v1:0",
             "claude-3-5-haiku": "anthropic.claude-3-5-haiku-20241022-v1:0",

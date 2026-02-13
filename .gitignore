@@ -21,6 +21,7 @@ wheels/
 MANIFEST
 
 .env
+.env.example.backup
 .venv
 env/
 venv/

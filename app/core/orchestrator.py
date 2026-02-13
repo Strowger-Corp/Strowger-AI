@@ -26,7 +26,7 @@ from app.nodes import (
     doc_structure_node,
     doc_recommend_node,
     response_node,
-    error_handler_node
+    error_handler_node,
 )
 
 from app.core.recommender import PersonalHistoryRecommender, prepare_unified_memory, apply_preference_bias
@@ -81,7 +81,7 @@ class Orchestrator:
                 "doc_structure": "doc_structure",
                 "doc_recommend": "doc_recommend",
                 "response": "response",
-                "error": "error_handler"
+                "error": "error_handler",
             }
         )
 
@@ -182,7 +182,7 @@ class Orchestrator:
                     "doc_structure_request": None,
                     "doc_recommend_request": None,
                     "route_key": None,
-                    "error": None
+                    "error": None,
                 }
 
                 result = await self.graph.ainvoke(initial_state)
@@ -221,7 +221,7 @@ class Orchestrator:
             "doc_structure_request": None,
             "doc_recommend_request": None,
             "route_key": None,
-            "error": None
+            "error": None,
         }
         return self.graph.astream(initial_state)
 

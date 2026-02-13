@@ -82,6 +82,16 @@ async def response_node(state: AgentState) -> Dict[str, Any]:
             response = await llm.ainvoke(llm_messages)
             logger.info(f"[LLM RESULT]:\n{response.content if isinstance(response, AIMessage) else response}")
 
+            # Trace LLM prompt/response for Langfuse
+            response_text = response.content if isinstance(response, AIMessage) else str(response)
+            tracker.set_llm_interaction(
+                prompt_messages=[
+                    {"role": type(m).__name__, "content": m.content[:500]}
+                    for m in llm_messages
+                ],
+                raw_response=response_text[:1000],
+            )
+
             if isinstance(response, AIMessage):
                 tracker.set_response(response.content)
                 return {

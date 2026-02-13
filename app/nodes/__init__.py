@@ -15,5 +15,5 @@ __all__ = [
     "doc_structure_node",
     "doc_recommend_node",
     "response_node",
-    "error_handler_node"
+    "error_handler_node",
 ]

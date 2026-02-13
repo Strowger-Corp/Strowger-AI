@@ -17,6 +17,7 @@ from app.services.mcp.google_calendar import (
     calendar_update_event,
     calendar_search_events,
     calendar_prioritize_handler,
+    calendar_reminder_handler, 
 )
 
 # Create API router
@@ -107,6 +108,15 @@ class CalendarSearchRequest(BaseModel):
     max_results: int = 10
 
 
+class ProcessDocDeadlinesRequest(BaseModel):
+    """Request to extract deadlines from a document."""
+    text: str
+    mode: str = "fast"
+    language: str = "auto"
+    urgency_threshold: str = "low"
+    session_id: Optional[str] = None
+
+
 class ProcessRequest(BaseModel):
     """Natural language request routed through the MCP orchestrator."""
     message: str
@@ -119,6 +129,11 @@ class CalendarPrioritizeRequest(BaseModel):
     time_min: Optional[str] = None
     time_max: Optional[str] = None
     max_results: int = 10
+
+class CalendarReminderRequest(BaseModel):
+    """Request to check upcoming meeting reminders."""
+    hours_ahead: float = 2.0
+    max_results: int = 5
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
@@ -281,6 +296,15 @@ async def prioritize_calendar_events(request: CalendarPrioritizeRequest) -> Dict
     )
     return {"status": "success", "result": result}
 
+
+@router.post("/calendar/events/reminder")
+async def check_meeting_reminders(request: CalendarReminderRequest) -> Dict:
+    """Check upcoming meetings and get intelligent reminders."""
+    result = await calendar_reminder_handler(
+        hours_ahead=request.hours_ahead,
+        max_results=request.max_results,
+    )
+    return {"status": "success", "result": result}
 # ============================================================================
 # PROCESS ENDPOINT (natural language → orchestrator with MCP tools)
 # ============================================================================
@@ -301,6 +325,35 @@ async def process_message(request: ProcessRequest) -> Dict:
         "message": request.message,
         "session_id": request.session_id,
         "context": request.context or {},
+    })
+    return {
+        "status": "error" if result.get("error") else "success",
+        "response": result.get("response", ""),
+    }
+
+
+# ============================================================================
+# DOCUMENT DEADLINES ENDPOINT
+# ============================================================================
+
+@router.post("/process/doc-deadlines")
+async def process_doc_deadlines(request: ProcessDocDeadlinesRequest) -> Dict:
+    """Extract deadlines and due dates from a document.
+
+    Example:
+        {"text": "Le rapport doit etre remis avant le 15 mars. La revue de code est pour vendredi."}
+    """
+    orchestrator = get_orchestrator_instance()
+    result = await orchestrator.process({
+        "message": "extract deadlines",
+        "session_id": request.session_id,
+        "context": {
+            "task": "doc_deadlines",
+            "text": request.text,
+            "mode": request.mode,
+            "language": request.language,
+            "urgency_threshold": request.urgency_threshold,
+        },
     })
     return {
         "status": "error" if result.get("error") else "success",

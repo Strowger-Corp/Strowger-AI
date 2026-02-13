@@ -21,6 +21,7 @@ wheels/
 MANIFEST
 
 .env
+.env.example.backup
 .venv
 env/
 venv/
@@ -29,6 +30,7 @@ env.bak/
 venv.bak/
 
 doc_rania/
+tests/
 .idea/
 .vscode/
 *.swp

@@ -20,6 +20,7 @@ _CALENDAR_KEYWORDS = [
     "agenda", "calendrier", "calendar", "événement", "event",
     "réunion", "reunion", "meeting", "rendez-vous", "rdv",
     "planifier", "planifie", "schedule",
+    "rappel", "reminder", "bientot", "bientôt", "soon", "upcoming", "prochain", "next", 
 ]
 
 # Keyword fallback — doc analysis
@@ -108,12 +109,16 @@ def _build_doc_recommend_request(context: Dict[str, Any], message_text: str) -> 
 def _keyword_fallback(message_text: str) -> dict | None:
     """Keyword-based fallback routing."""
     lower = message_text.lower() if message_text else ""
+    if any(kw in lower for kw in _EMAIL_CLASSIFY_KEYWORDS):
+        return {"route": "email_classify"}
     if any(kw in lower for kw in _DOC_TOPICS_KEYWORDS):
         return {"route": "doc_topics"}
     if any(kw in lower for kw in _DOC_RECOMMEND_KEYWORDS):
         return {"route": "doc_recommend"}
     if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
         return {"route": "doc_structure"}
+    if any(kw in lower for kw in _DOC_DEADLINES_KEYWORDS):
+        return {"route": "doc_deadlines"}
     if any(kw in lower for kw in _CALENDAR_KEYWORDS):
         return {"route": "calendar_list", "arguments": {}}
     if any(kw in lower for kw in _WEB_SEARCH_KEYWORDS):
@@ -131,7 +136,8 @@ _CALENDAR_ROUTE_TO_TOOL = {
     "calendar_delete": "calendar_delete",
     "calendar_update": "calendar_update",
     "calendar_search": "calendar_search",
-    "calendar_prioritize": "calendar_prioritize", 
+    "calendar_prioritize": "calendar_prioritize",
+    "calendar_reminder": "calendar_reminder",
 }
 
 _CALENDAR_ARG_KEYS = {
@@ -141,6 +147,7 @@ _CALENDAR_ARG_KEYS = {
     "calendar_update": ["summary", "start_time", "end_time", "description", "location"],
     "calendar_search": ["query", "max_results"],
     "calendar_prioritize": ["time_min", "time_max", "max_results"],
+    "calendar_reminder": ["hours_ahead", "max_results"],
 }
 
 
@@ -208,7 +215,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
 
         "Available routes:\n"
         "- route=web_search: Search the web for information, news, facts. Add \"query\":\"enhanced search terms\".\n"
-        "- route=calendar_list: Show upcoming events from user's calendar. Add \"time_min\", optionally \"time_max\", \"max_results\".\n"
+        "- route=calendar_list: Show ALL upcoming events for a DATE RANGE (today, this week, next month). For VIEWING full agenda/schedule.\n"
+        "- route=calendar_reminder: Get IMMINENT meetings (next 2 hours) with smart context (priority, participants, location). Use for \"bientôt\", \"soon\", \"prochaines heures\", \"what's next\", \"coming up\". Add optionally \"hours_ahead\" (default 2).\n"
         "- route=calendar_create: Add a new event. Add \"summary\":\"short title\", \"start_time\":\"relative or ISO\". Optionally \"end_time\", \"description\", \"location\".\n"
         "- route=calendar_update: Modify an existing event. Add \"summary\":\"title\" and changed fields.\n"
         "- route=calendar_delete: Remove an event. Add \"summary\":\"title\" or \"event_id\".\n"
@@ -254,7 +262,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- doc_recommend: When user asks for similar documents, recommendations, or 'documents like this'.\n"
         "- If user says \"analyse ce document\" with attached text -> doc_topics.\n"
         "- If user says \"donne moi le plan\" with attached text -> doc_structure.\n"
-        "- If NO document attached, route to response even if user mentions documents.\n\n"
+        "- If NO document attached, route to response even if user mentions documents.\n"
+        "- email_classify: When user provides email content (subject/body) and asks about importance/priority.\n\n"
 
         "Response format:\n"
         "- Single route: {\"route\": \"web_search\", \"query\": \"...\", \"confidence\": 0.95}\n"
@@ -263,6 +272,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- Doc topics: {\"route\": \"doc_topics\", \"confidence\": 0.9}\n"
         "- Doc structure: {\"route\": \"doc_structure\", \"confidence\": 0.9}\n"
         "- Doc recommend: {\"route\": \"doc_recommend\", \"confidence\": 0.9}\n"
+        "- Email classify: {\"route\": \"email_classify\", \"confidence\": 0.9}\n"
         "- No tool needed: {\"route\": \"response\", \"confidence\": 0.9}\n"
         "- Multiple routes (chained): {\"routes\": [\n"
         "    {\"route\": \"web_search\", \"query\": \"...\"},\n"
@@ -275,13 +285,16 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- \"bonjour\" -> {\"route\": \"response\", \"confidence\": 0.99}\n"
         "- \"c'est quoi le prix du bitcoin?\" -> {\"route\": \"web_search\", \"query\": \"prix bitcoin cours actuel " + today[:4] + "\", \"confidence\": 0.95}\n"
         f"- \"montre mon agenda de demain\" -> {{\"route\": \"calendar_list\", \"time_min\": \"{tomorrow}\", \"confidence\": 0.95}}\n"
+        "- \"qu'ai-je bientôt ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
+        "- \"qu'ai-je dans les 2 prochaines heures ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
+        "- \"quelles sont mes reunions imminentes ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
+        "- \"what do I have coming up soon ?\" -> {\"route\": \"calendar_reminder\", \"hours_ahead\": 2, \"confidence\": 0.95}\n"
         "- \"ajoute une reunion lundi a 14h intitule Daily\" -> {\"route\": \"calendar_create\", \"summary\": \"Daily\", \"start_time\": \"lundi a 14h\", \"confidence\": 0.95}\n"
         "- \"supprime la reunion Daily\" -> {\"route\": \"calendar_delete\", \"summary\": \"Daily\", \"confidence\": 0.9}\n"
         "- \"quels sont mes meetings importants cette semaine\" -> {\"route\": \"calendar_prioritize\", \"time_min\": \"aujourd'hui\", \"time_max\": \"dimanche\", \"confidence\": 0.95}\n"
         "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
         "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
-        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n"
-        "- \"find similar documents\" (with document) -> {\"route\": \"doc_recommend\", \"confidence\": 0.9}\n\n"
+        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n\n"
 
         "Multi-route examples (use \"routes\" array with depends_on):\n"
         "- \"c'est quoi INSTADEEP et ajoute un evenement InstaDeep vendredi prochain\" -> {\"routes\": [\n"
@@ -308,6 +321,7 @@ async def _route_with_llm(
     config: Dict[str, Any],
     message_text: str,
     context: Dict[str, Any],
+    tracker=None,
 ) -> Dict[str, Any]:
     """Single LLM call to decide routing."""
     llm_config = config.get("llm", {})
@@ -330,6 +344,17 @@ async def _route_with_llm(
         ]
     )
     raw_output = getattr(model_response, "content", model_response)
+
+    # Trace LLM prompt/response for Langfuse
+    if tracker is not None and hasattr(tracker, "set_llm_interaction"):
+        tracker.set_llm_interaction(
+            prompt_messages=[
+                {"role": "system", "content": system_prompt[:1000]},
+                {"role": "user", "content": user_prompt[:500]},
+            ],
+            raw_response=str(raw_output)[:1000],
+            model=llm_config.get("model", "unknown"),
+        )
     payload = _extract_json_payload(raw_output)
 
     # Multi-tool response
@@ -424,7 +449,7 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()
             try:
-                route_result = await _route_with_llm(config, last_message_text, context)
+                route_result = await _route_with_llm(config, last_message_text, context, tracker=dt)
             except Exception as e:
                 logger.warning(f"[DECISION] LLM routing failed ({e}), trying keyword fallback")
                 route_result = None
@@ -502,6 +527,14 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 route = fallback.get("route", "web_search")
                 dt.set_method("keyword_fallback")
                 dt.set_route(route)
+
+                # Detect which keywords matched
+                lower = last_message_text.lower()
+                matched_kw = []
+                for kw_list in [_WEB_SEARCH_KEYWORDS, _CALENDAR_KEYWORDS, _DOC_TOPICS_KEYWORDS, _DOC_STRUCTURE_KEYWORDS]:
+                    matched_kw.extend([kw for kw in kw_list if kw in lower])
+                if matched_kw:
+                    dt.set_params({"keywords_detected": matched_kw[:5]})  # Limit to 5
 
                 if route == "doc_topics":
                     doc_request = _build_doc_request(context, last_message_text)

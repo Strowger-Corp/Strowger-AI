@@ -95,10 +95,14 @@ def _build_doc_structure_request(context: Dict[str, Any], message_text: str) -> 
 def _keyword_fallback(message_text: str) -> dict | None:
     """Keyword-based fallback routing."""
     lower = message_text.lower() if message_text else ""
+    if any(kw in lower for kw in _EMAIL_CLASSIFY_KEYWORDS):
+        return {"route": "email_classify"}
     if any(kw in lower for kw in _DOC_TOPICS_KEYWORDS):
         return {"route": "doc_topics"}
     if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
         return {"route": "doc_structure"}
+    if any(kw in lower for kw in _DOC_DEADLINES_KEYWORDS):
+        return {"route": "doc_deadlines"}
     if any(kw in lower for kw in _CALENDAR_KEYWORDS):
         return {"route": "calendar_list", "arguments": {}}
     if any(kw in lower for kw in _WEB_SEARCH_KEYWORDS):
@@ -172,7 +176,7 @@ _VALID_ROUTES = {
     "doc_topics", "doc_structure", "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
-    "calendar_prioritize", "calendar_reminder",
+    "calendar_prioritize", 
 }
 
 
@@ -240,7 +244,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- doc_structure: ONLY when a document is attached AND user wants structure/outline.\n"
         "- If user says \"analyse ce document\" with attached text -> doc_topics.\n"
         "- If user says \"donne moi le plan\" with attached text -> doc_structure.\n"
-        "- If NO document attached, route to response even if user mentions documents.\n\n"
+        "- If NO document attached, route to response even if user mentions documents.\n"
+        "- email_classify: When user provides email content (subject/body) and asks about importance/priority.\n\n"
 
         "Response format:\n"
         "- Single route: {\"route\": \"web_search\", \"query\": \"...\", \"confidence\": 0.95}\n"
@@ -248,6 +253,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- Calendar create: {\"route\": \"calendar_create\", \"summary\": \"...\", \"start_time\": \"lundi prochain a 14h\", \"confidence\": 0.9}\n"
         "- Doc topics: {\"route\": \"doc_topics\", \"confidence\": 0.9}\n"
         "- Doc structure: {\"route\": \"doc_structure\", \"confidence\": 0.9}\n"
+        "- Email classify: {\"route\": \"email_classify\", \"confidence\": 0.9}\n"
         "- No tool needed: {\"route\": \"response\", \"confidence\": 0.9}\n"
         "- Multiple routes (chained): {\"routes\": [\n"
         "    {\"route\": \"web_search\", \"query\": \"...\"},\n"
@@ -269,7 +275,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- \"quels sont mes meetings importants cette semaine\" -> {\"route\": \"calendar_prioritize\", \"time_min\": \"aujourd'hui\", \"time_max\": \"dimanche\", \"confidence\": 0.95}\n"
         "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
         "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
-        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n\n"
+        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n"
+        "- \"classifie cet email\" (with email content) -> {\"route\": \"email_classify\", \"confidence\": 0.95}\n\n"
 
         "Multi-route examples (use \"routes\" array with depends_on):\n"
         "- \"c'est quoi INSTADEEP et ajoute un evenement InstaDeep vendredi prochain\" -> {\"routes\": [\n"

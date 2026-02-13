@@ -17,6 +17,7 @@ from app.services.mcp.google_calendar import (
     calendar_update_event,
     calendar_search_events,
     calendar_prioritize_handler,
+    calendar_reminder_handler, 
 )
 
 # Create API router
@@ -127,6 +128,11 @@ class CalendarPrioritizeRequest(BaseModel):
     time_min: Optional[str] = None
     time_max: Optional[str] = None
     max_results: int = 10
+
+class CalendarReminderRequest(BaseModel):
+    """Request to check upcoming meeting reminders."""
+    hours_ahead: float = 2.0
+    max_results: int = 5
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
@@ -289,6 +295,15 @@ async def prioritize_calendar_events(request: CalendarPrioritizeRequest) -> Dict
     )
     return {"status": "success", "result": result}
 
+
+@router.post("/calendar/events/reminder")
+async def check_meeting_reminders(request: CalendarReminderRequest) -> Dict:
+    """Check upcoming meetings and get intelligent reminders."""
+    result = await calendar_reminder_handler(
+        hours_ahead=request.hours_ahead,
+        max_results=request.max_results,
+    )
+    return {"status": "success", "result": result}
 # ============================================================================
 # PROCESS ENDPOINT (natural language → orchestrator with MCP tools)
 # ============================================================================

@@ -37,6 +37,12 @@ _EMAIL_CLASSIFY_KEYWORDS = [
     "important email", "email urgent", "classify mail",
 ]
 
+_EMAIL_REPLY_KEYWORDS = [
+    "reply email", "répondre email", "email reply",
+    "suggestion réponse", "draft reply", "réponse email",
+    "brouillon email", "suggest reply", "réponse suggérée",
+]
+
 
 # Helpers
 
@@ -107,9 +113,23 @@ def _build_email_classify_request(context: Dict[str, Any], message_text: str) ->
     }
 
 
+def _build_email_reply_request(context: Dict[str, Any], message_text: str) -> Dict[str, Any]:
+    """Build email_reply request from context."""
+    return {
+        "subject": context.get("subject", ""),
+        "body": context.get("body", "") or context.get("text", "") or message_text,
+        "sender": context.get("sender", ""),
+        "recipients": context.get("recipients", []),
+        "user_id": context.get("user_id"),
+        "email_id": context.get("email_id"),
+    }
+
+
 def _keyword_fallback(message_text: str) -> dict | None:
     """Keyword-based fallback routing."""
     lower = message_text.lower() if message_text else ""
+    if any(kw in lower for kw in _EMAIL_REPLY_KEYWORDS):
+        return {"route": "email_reply"}
     if any(kw in lower for kw in _EMAIL_CLASSIFY_KEYWORDS):
         return {"route": "email_classify"}
     if any(kw in lower for kw in _DOC_TOPICS_KEYWORDS):
@@ -184,7 +204,7 @@ def _tool_payload_to_mcp_call(tool_obj: Dict[str, Any], fallback_text: str, idx:
 # LLM router
 
 _VALID_ROUTES = {
-    "doc_topics", "doc_structure", "email_classify",
+    "doc_topics", "doc_structure", "email_classify", "email_reply",
     "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
@@ -220,6 +240,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- route=doc_topics: Extract TOPICS/THEMES from an attached document. Use when user asks about themes, subjects, \"de quoi ca parle\".\n"
         "- route=doc_structure: Extract STRUCTURE of an attached document (headings, sections, lists). Use when user asks about structure, plan, sommaire.\n"
         "- route=email_classify: Classify an email by importance level (high/medium/low). Use when user provides email content and asks about its priority or importance.\n"
+        "- route=email_reply: Generate 2-3 reply suggestions with different tones (formal, friendly, brief) for an email. Use when user provides email content and asks for reply suggestions.\n"
         "- route=response: General conversation, greetings, math, coding, anything answerable without tools or documents.\n\n"
 
         "CRITICAL OUTPUT RULES:\n"
@@ -284,7 +305,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
         "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
         "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n"
-        "- \"classifie cet email\" (with email content) -> {\"route\": \"email_classify\", \"confidence\": 0.95}\n\n"
+        "- \"classifie cet email\" (with email content) -> {\"route\": \"email_classify\", \"confidence\": 0.95}\n"
+        "- \"donne moi des suggestions de reponse\" (with email content) -> {\"route\": \"email_reply\", \"confidence\": 0.95}\n\n"
 
         "Multi-route examples (use \"routes\" array with depends_on):\n"
         "- \"c'est quoi INSTADEEP et ajoute un evenement InstaDeep vendredi prochain\" -> {\"routes\": [\n"
@@ -423,6 +445,17 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 "mcp_tools_needed": [],
             }
 
+        if task == "email_reply":
+            dt.set_method("deterministic")
+            dt.set_route("email_reply")
+            req = _build_email_reply_request(context, last_message_text)
+            return {
+                "route_key": "email_reply",
+                "email_reply_request": req,
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
         # 3. LLM routing
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()
@@ -480,6 +513,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                         "mcp_tools_needed": [],
                     }
 
+                if route == "email_reply":
+                    req = _build_email_reply_request(context, last_message_text)
+                    return {
+                        "route_key": "email_reply",
+                        "email_reply_request": req,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
                 if route == "web_search":
                     query = route_result.get("query") or last_message_text
                     dt.set_params({"query": query})
@@ -529,6 +571,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                     return {
                         "route_key": "email_classify",
                         "email_classify_request": req,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "email_reply":
+                    req = _build_email_reply_request(context, last_message_text)
+                    return {
+                        "route_key": "email_reply",
+                        "email_reply_request": req,
                         "needs_mcp_tools": False,
                         "mcp_tools_needed": [],
                     }

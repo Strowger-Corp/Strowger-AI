@@ -14,6 +14,7 @@ LANGGRAPH_AVAILABLE = True
 # MCP and Web Search imports (from HEAD)
 from app.services.mcp.web_search import setup_web_search
 from app.services.mcp.google_calendar import setup_google_calendar
+from app.services.mcp.gmail import setup_gmail_service
 from app.services.mcp.client import MCPClient
 from app.services.mcp.server import MCPServer, set_mcp_server
 from app.services.mcp.tools import fetch_notes, fetch_preferences
@@ -25,6 +26,7 @@ from app.nodes import (
     doc_topics_node,
     doc_structure_node,
     email_classify_node,
+    email_reply_node,
     response_node,
     error_handler_node,
 )
@@ -55,6 +57,7 @@ class Orchestrator:
         self.graph = self._build_graph()
         setup_web_search()
         setup_google_calendar()
+        setup_gmail_service()
 
     def _build_graph(self) -> StateGraph:
         """Build the LangGraph workflow."""
@@ -66,6 +69,7 @@ class Orchestrator:
         workflow.add_node("doc_topics", doc_topics_node)
         workflow.add_node("doc_structure", doc_structure_node)
         workflow.add_node("email_classify", email_classify_node)
+        workflow.add_node("email_reply", email_reply_node)
         workflow.add_node("response", response_node)
         workflow.add_node("error_handler", error_handler_node)
 
@@ -80,6 +84,7 @@ class Orchestrator:
                 "doc_topics": "doc_topics",
                 "doc_structure": "doc_structure",
                 "email_classify": "email_classify",
+                "email_reply": "email_reply",
                 "response": "response",
                 "error": "error_handler",
             }
@@ -115,6 +120,15 @@ class Orchestrator:
         )
 
         workflow.add_conditional_edges(
+            "email_reply",
+            self._route_email_reply,
+            {
+                "error_handler": "error_handler",
+                "end": END
+            }
+        )
+
+        workflow.add_conditional_edges(
             "response",
             self._route_response,
             {
@@ -135,6 +149,8 @@ class Orchestrator:
             return "doc_structure"
         if state.get("route_key") == "email_classify":
             return "email_classify"
+        if state.get("route_key") == "email_reply":
+            return "email_reply"
         if state.get("needs_mcp_tools"):
             return "mcp_tools"
         return "response"
@@ -150,6 +166,11 @@ class Orchestrator:
         return "end"
 
     def _route_email_classify(self, state: AgentState) -> str:
+        if state.get("error"):
+            return "error_handler"
+        return "end"
+
+    def _route_email_reply(self, state: AgentState) -> str:
         if state.get("error"):
             return "error_handler"
         return "end"

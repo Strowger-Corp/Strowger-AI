@@ -4,6 +4,7 @@ from .decision import decision_node
 from .doc_topics import doc_topics_node
 from .doc_structure import doc_structure_node
 from .email_classify import email_classify_node
+from .email_reply import email_reply_node
 from .response import response_node
 from .error import error_handler_node
 
@@ -14,6 +15,7 @@ __all__ = [
     "doc_topics_node",
     "doc_structure_node",
     "email_classify_node",
+    "email_reply_node",
     "response_node",
     "error_handler_node",
 ]

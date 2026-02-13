@@ -43,7 +43,7 @@ def get_llm(config: Dict[str, Any]) -> BaseChatModel:
             "llama3-70b": "meta.llama3-70b-instruct-v1:0",
             "llama3.1-8b": "meta.llama3-1-8b-instruct-v1:0",
         }
-        model_id = model_mapping.get(model, model)
+        model_id = model_mapping.get(model_id, model_id)
 
     return ChatBedrock(
         model_id=model_id,

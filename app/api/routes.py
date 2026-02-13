@@ -130,6 +130,22 @@ class CalendarPrioritizeRequest(BaseModel):
     time_max: Optional[str] = None
     max_results: int = 10
 
+
+class CalendarReminderRequest(BaseModel):
+    """Request to check meeting reminders."""
+    hours_ahead: int = 24
+    max_results: int = 10
+
+
+class EmailReplyRequest(BaseModel):
+    """Request to generate email reply suggestions."""
+    subject: str
+    body: str
+    sender: str
+    recipients: List[str]
+    user_id: Optional[str] = None
+    email_id: Optional[str] = None
+
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Health check endpoint."""

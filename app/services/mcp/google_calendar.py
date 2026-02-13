@@ -1,4 +1,6 @@
 import os
+import json
+import base64
 import datetime
 import asyncio
 import re
@@ -9,15 +11,78 @@ from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from app.services.mcp.server import get_mcp_server
 from app.utils.logger import get_logger
+from dotenv import load_dotenv
 
+load_dotenv() 
 logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 SCOPES = [os.getenv("GOOGLE_CALENDAR_SCOPES", "https://www.googleapis.com/auth/calendar")]
-CREDENTIALS_FILE = os.getenv("GOOGLE_CALENDAR_CREDENTIALS_FILE", "credentials.json")
-TOKEN_FILE = os.getenv("GOOGLE_CALENDAR_TOKEN_FILE", "token.json")
+CREDENTIALS_JSON_B64 = os.getenv("GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64")
+print(f"[CALENDAR] Loaded CREDENTIALS_JSON_B64: {'✓' if CREDENTIALS_JSON_B64 else '✗'}")
+TOKEN_JSON_B64 = os.getenv("GOOGLE_CALENDAR_TOKEN_JSON_BASE64")
+
+CREDENTIALS_JSON = None
+TOKEN_JSON = None
+
+if CREDENTIALS_JSON_B64:
+    try:
+        CREDENTIALS_JSON = base64.b64decode(CREDENTIALS_JSON_B64).decode('utf-8')
+    except Exception as e:
+        logger.error(f"[CALENDAR] Failed to decode CREDENTIALS_JSON_BASE64: {e}")
+
+if TOKEN_JSON_B64:
+    try:
+        TOKEN_JSON = base64.b64decode(TOKEN_JSON_B64).decode('utf-8')
+    except Exception as e:
+        logger.error(f"[CALENDAR] Failed to decode TOKEN_JSON_BASE64: {e}")
+
+# Project root for .env updates
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
+
+# Diagnostic: Log env var status at module load
+logger.info("[CALENDAR] Configuration loaded from base64 env vars:")
+logger.info(f"  - Credentials: {'✓ loaded' if CREDENTIALS_JSON else '✗ failed'} ({len(CREDENTIALS_JSON) if CREDENTIALS_JSON else 0} chars)")
+logger.info(f"  - Token: {'✓ loaded' if TOKEN_JSON else '✗ failed'} ({len(TOKEN_JSON) if TOKEN_JSON else 0} chars)")
+
+
+def _update_token_in_env(new_token_json: str) -> bool:
+    """
+    Update GOOGLE_CALENDAR_TOKEN_JSON_BASE64 in .env file with new token.
+    Encodes the token to base64 before saving.
+
+    Returns True if successful, False otherwise.
+    """
+    if not os.path.exists(ENV_PATH):
+        logger.warning(f"[CALENDAR] .env file not found at {ENV_PATH}, cannot auto-save token")
+        return False
+
+    try:
+        with open(ENV_PATH, 'r') as f:
+            env_content = f.read()
+
+        # Encode token to base64
+        token_b64 = base64.b64encode(new_token_json.encode('utf-8')).decode('utf-8')
+
+        # Replace the GOOGLE_CALENDAR_TOKEN_JSON_BASE64 line
+        pattern = r'GOOGLE_CALENDAR_TOKEN_JSON_BASE64=.*'
+        replacement = f"GOOGLE_CALENDAR_TOKEN_JSON_BASE64={token_b64}"
+
+        if re.search(pattern, env_content):
+            new_content = re.sub(pattern, replacement, env_content)
+            with open(ENV_PATH, 'w') as f:
+                f.write(new_content)
+            logger.info("[CALENDAR] ✓ Token auto-saved to .env as base64 (restart server to use)")
+            return True
+        else:
+            logger.warning("[CALENDAR] GOOGLE_CALENDAR_TOKEN_JSON_BASE64 not found in .env, cannot auto-update")
+            return False
+    except Exception as e:
+        logger.error(f"[CALENDAR] Failed to auto-save token to .env: {e}")
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -27,33 +92,71 @@ def _get_calendar_service():
     """
     Authenticate and return a Google Calendar service object.
 
+    Loads base64-encoded credentials from env vars:
+    - GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64
+    - GOOGLE_CALENDAR_TOKEN_JSON_BASE64
+
     First run: opens browser for OAuth consent.
-    Subsequent runs: uses saved token.json.
+    Subsequent runs: uses saved token (auto-refreshed if expired).
 
     Why this pattern:
     - OAuth 2.0 requires user consent the first time
-    - token.json stores the refresh token for subsequent calls
+    - Token (refresh token) is stored for subsequent calls
     - Refresh happens automatically when token expires
+    - No external files needed - everything in .env
     """
     creds = None
 
-    # Check if we have a saved token
-    if os.path.exists(TOKEN_FILE):
-        creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
+    # Load token from env var (base64-decoded JSON)
+    if TOKEN_JSON:
+        try:
+            token_data = json.loads(TOKEN_JSON)
+            creds = Credentials.from_authorized_user_info(token_data, SCOPES)
+            logger.info("[CALENDAR] Token loaded from .env")
+        except (json.JSONDecodeError, ValueError) as e:
+            logger.warning(f"[CALENDAR] Failed to parse token: {e}")
 
     # If no valid credentials, authenticate
+    token_was_refreshed = False
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             # Token expired but we have refresh token → refresh
+            logger.info("[CALENDAR] Refreshing expired token...")
             creds.refresh(Request())
+            token_was_refreshed = True
         else:
             # No token → full OAuth flow (opens browser)
-            flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, SCOPES)
-            creds = flow.run_local_server(port=0, access_type='offline', prompt='consent')
+            logger.info("[CALENDAR] No valid token, starting OAuth flow...")
 
-        # Save the token for next time
-        with open(TOKEN_FILE, "w") as token:
-            token.write(creds.to_json())
+            # Load credentials from env var (base64-decoded JSON)
+            if CREDENTIALS_JSON:
+                try:
+                    creds_data = json.loads(CREDENTIALS_JSON)
+                    flow = InstalledAppFlow.from_client_config(creds_data, SCOPES)
+                    logger.info("[CALENDAR] Credentials loaded from .env")
+                except (json.JSONDecodeError, ValueError) as e:
+                    raise ValueError(f"Invalid credentials in .env: {e}")
+            else:
+                raise FileNotFoundError(
+                    "No Google Calendar credentials found in .env. "
+                    "Please set GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64. "
+                    "See .env.example for details."
+                )
+
+            creds = flow.run_local_server(port=0, access_type='offline', prompt='consent')
+            logger.info("[CALENDAR] OAuth flow completed successfully")
+            token_was_refreshed = True
+
+        # Save the token for next time (auto-save to .env as base64)
+        if token_was_refreshed:
+            new_token_json = creds.to_json()
+
+            if _update_token_in_env(new_token_json):
+                logger.info("[CALENDAR] ✓ Token auto-saved to .env (restart server to reload)")
+            else:
+                logger.warning("[CALENDAR] ⚠ Auto-save failed. Encode token manually:")
+                logger.info(f"[CALENDAR] Run: echo -n '{new_token_json}' | base64 -w 0")
+                logger.info("[CALENDAR] Then update token in .env")
 
     return build("calendar", "v3", credentials=creds)
 
@@ -866,6 +969,127 @@ async def calendar_prioritize_handler(
     except Exception as e:
         logger.error(f"[CALENDAR] Prioritize failed: {e}")
         return f"Erreur lors de la priorisation: {str(e)}"
+    
+
+def _get_upcoming_events(hours_ahead: float = 2.0, max_results: int = 10) -> list:
+    """
+    Fetch events starting within the next `hours_ahead` hours.
+    Returns list of event dicts enriched with priority_score and priority_reason.
+
+    Sync function — meant to be called inside asyncio.to_thread().
+    """
+    service = _get_calendar_service()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    time_min = now.isoformat()
+    time_max = (now + datetime.timedelta(hours=hours_ahead)).isoformat()
+
+    events_result = service.events().list(
+        calendarId="primary",
+        timeMin=time_min,
+        timeMax=time_max,
+        maxResults=max_results,
+        singleEvents=True,
+        orderBy="startTime",
+    ).execute()
+
+    events = events_result.get("items", [])
+
+    for event in events:
+        event["priority_score"] = _calculate_priority_score(event)
+        event["priority_reason"] = _build_priority_reason(event, event["priority_score"])
+
+    # Sort by start time (soonest first), then by priority
+    events.sort(key=lambda e: (-e["priority_score"], e.get("start", {}).get("dateTime", "")))
+    return events
+
+
+def _format_reminder(event: dict) -> str:
+    summary = event.get("summary", "Sans titre")
+    score = event.get("priority_score", 0)
+    reason = event.get("priority_reason", "")
+
+    # Emoji priority
+    if score >= 70:
+        priority_emoji = "\U0001f534"       # rouge
+    elif score >= 40:
+        priority_emoji = "\U0001f7e0"       # orange
+    else:
+        priority_emoji = "\U0001f7e2"       # vert
+
+    # Time until event
+    start_str = (event.get("start") or {}).get("dateTime")
+    if start_str:
+        try:
+            start_dt = datetime.datetime.fromisoformat(start_str.replace("Z", "+00:00"))
+            now = datetime.datetime.now(datetime.timezone.utc)
+            delta = start_dt - now
+            minutes_until = int(delta.total_seconds() / 60)
+            if minutes_until <= 0:
+                time_text = "maintenant"
+            elif minutes_until < 60:
+                time_text = f"dans {minutes_until} min"
+            else:
+                hours = minutes_until // 60
+                mins = minutes_until % 60
+                time_text = f"dans {hours}h{mins:02d}"
+        except (ValueError, TypeError):
+            time_text = "bient\u00f4t"
+    else:
+        time_text = "bient\u00f4t"
+
+    lines = [f"\u23f0 {time_text} \u2014 {summary} ({priority_emoji} {score}/100)"]
+
+    # Attendees
+    attendees = event.get("attendees") or []
+    if attendees:
+        emails = [a.get("email", "?") for a in attendees[:3]]
+        suffix = f" +{len(attendees) - 3} autres" if len(attendees) > 3 else ""
+        lines.append(f"\U0001f465 {len(attendees)} participants ({', '.join(emails)}{suffix})")
+
+    # Location
+    location = event.get("location")
+    if location:
+        lines.append(f"\U0001f4cd {location}")
+
+    # Description (first 100 chars)
+    description = event.get("description", "")
+    if description:
+        desc_short = description[:100] + ("..." if len(description) > 100 else "")
+        lines.append(f"\U0001f4dd {desc_short}")
+
+    # Priority reason
+    if reason and reason != "evenement standard":
+        lines.append(f"\U0001f4a1 Priorit\u00e9: {reason}")
+
+    return "\n".join(lines)
+
+
+
+async def calendar_reminder_handler(
+    hours_ahead: float = 2.0,
+    max_results: int = 5,
+) -> str:
+    """
+    Check for meetings in the next `hours_ahead` hours and return
+    contextual reminders sorted by priority.
+    """
+
+    def _check():
+        events = _get_upcoming_events(hours_ahead=hours_ahead, max_results=max_results)
+        if not events:
+            return f"Aucune r\u00e9union dans les {hours_ahead:.0f} prochaines heures."
+
+        reminders = [_format_reminder(e) for e in events]
+        header = f"\U0001f514 {len(events)} r\u00e9union(s) dans les {hours_ahead:.0f}h \u00e0 venir :\n"
+        return header + "\n\n".join(reminders)
+
+    try:
+        result = await asyncio.to_thread(_check)
+        logger.info(f"[CALENDAR] Reminder check: {hours_ahead}h ahead")
+        return result
+    except Exception as e:
+        logger.error(f"[CALENDAR] Reminder check failed: {e}")
+        return f"Erreur lors de la v\u00e9rification des rappels: {str(e)}"
 # ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
@@ -933,6 +1157,20 @@ _PRIORITIZE_SCHEMA = {
     "required": []
 }
 
+_REMINDER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "hours_ahead": {
+            "type": "number",
+            "description": "How many hours ahead to check (default 2.0)"
+        },
+        "max_results": {
+            "type": "integer",
+            "description": "Max events to show (default 5)"
+        }
+    },
+    "required": []
+}
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
@@ -953,7 +1191,7 @@ def setup_google_calendar():
 
     server.register_tool(
         name="calendar_list",
-        description="List upcoming calendar events. Use when user asks to see their agenda.",
+        description="List calendar events for a specific date range or period (today, this week, next month). Use when user wants to VIEW their full agenda or schedule.",
         handler=calendar_list_events,
         input_schema=_LIST_SCHEMA
     )
@@ -991,4 +1229,11 @@ def setup_google_calendar():
         description="Prioritize calendar events by importance. Use when user asks which meetings are most important.",
         handler=calendar_prioritize_handler,
         input_schema=_PRIORITIZE_SCHEMA
+    )
+
+    server.register_tool(
+        name="calendar_reminder",
+        description="Get IMMINENT meetings (next 2 hours) with smart context: priority, participants, location. Use when user asks 'what's SOON/NEXT/BIENTÔT', 'upcoming meetings', 'what do I have coming up', 'reminder'. NOT for viewing full agenda.",
+        handler=calendar_reminder_handler,
+        input_schema=_REMINDER_SCHEMA
     )

@@ -11,16 +11,17 @@ from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from app.services.mcp.server import get_mcp_server
 from app.utils.logger import get_logger
+from dotenv import load_dotenv
 
+load_dotenv() 
 logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 SCOPES = [os.getenv("GOOGLE_CALENDAR_SCOPES", "https://www.googleapis.com/auth/calendar")]
-
-# Load base64-encoded credentials from env vars and decode
 CREDENTIALS_JSON_B64 = os.getenv("GOOGLE_CALENDAR_CREDENTIALS_JSON_BASE64")
+print(f"[CALENDAR] Loaded CREDENTIALS_JSON_B64: {'✓' if CREDENTIALS_JSON_B64 else '✗'}")
 TOKEN_JSON_B64 = os.getenv("GOOGLE_CALENDAR_TOKEN_JSON_BASE64")
 
 CREDENTIALS_JSON = None

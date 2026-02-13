@@ -32,6 +32,11 @@ _DOC_STRUCTURE_KEYWORDS = [
     "headings", "titres", "sections", "paragraphes",
 ]
 
+_EMAIL_CLASSIFY_KEYWORDS = [
+    "classify email", "email importance", "priorité email", "trier email",
+    "important email", "email urgent", "classify mail",
+]
+
 
 # Helpers
 
@@ -91,9 +96,22 @@ def _build_doc_structure_request(context: Dict[str, Any], message_text: str) -> 
     }
 
 
+def _build_email_classify_request(context: Dict[str, Any], message_text: str) -> Dict[str, Any]:
+    """Build email_classify request from context."""
+    return {
+        "subject": context.get("subject", ""),
+        "body": context.get("body", "") or context.get("text", "") or message_text,
+        "sender": context.get("sender", ""),
+        "recipients": context.get("recipients", []),
+        "user_id": context.get("user_id"),
+    }
+
+
 def _keyword_fallback(message_text: str) -> dict | None:
     """Keyword-based fallback routing."""
     lower = message_text.lower() if message_text else ""
+    if any(kw in lower for kw in _EMAIL_CLASSIFY_KEYWORDS):
+        return {"route": "email_classify"}
     if any(kw in lower for kw in _DOC_TOPICS_KEYWORDS):
         return {"route": "doc_topics"}
     if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
@@ -166,10 +184,11 @@ def _tool_payload_to_mcp_call(tool_obj: Dict[str, Any], fallback_text: str, idx:
 # LLM router
 
 _VALID_ROUTES = {
-    "doc_topics", "doc_structure", "web_search", "response",
+    "doc_topics", "doc_structure", "email_classify",
+    "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
-    "calendar_prioritize", 
+    "calendar_prioritize",
 }
 
 
@@ -200,6 +219,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- route=calendar_prioritize: Prioritize upcoming meetings by importance. Add optionally \"time_min\", \"time_max\", \"max_results\".\n"
         "- route=doc_topics: Extract TOPICS/THEMES from an attached document. Use when user asks about themes, subjects, \"de quoi ca parle\".\n"
         "- route=doc_structure: Extract STRUCTURE of an attached document (headings, sections, lists). Use when user asks about structure, plan, sommaire.\n"
+        "- route=email_classify: Classify an email by importance level (high/medium/low). Use when user provides email content and asks about its priority or importance.\n"
         "- route=response: General conversation, greetings, math, coding, anything answerable without tools or documents.\n\n"
 
         "CRITICAL OUTPUT RULES:\n"
@@ -236,7 +256,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- doc_structure: ONLY when a document is attached AND user wants structure/outline.\n"
         "- If user says \"analyse ce document\" with attached text -> doc_topics.\n"
         "- If user says \"donne moi le plan\" with attached text -> doc_structure.\n"
-        "- If NO document attached, route to response even if user mentions documents.\n\n"
+        "- If NO document attached, route to response even if user mentions documents.\n"
+        "- email_classify: When user provides email content (subject/body) and asks about importance/priority.\n\n"
 
         "Response format:\n"
         "- Single route: {\"route\": \"web_search\", \"query\": \"...\", \"confidence\": 0.95}\n"
@@ -244,6 +265,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- Calendar create: {\"route\": \"calendar_create\", \"summary\": \"...\", \"start_time\": \"lundi prochain a 14h\", \"confidence\": 0.9}\n"
         "- Doc topics: {\"route\": \"doc_topics\", \"confidence\": 0.9}\n"
         "- Doc structure: {\"route\": \"doc_structure\", \"confidence\": 0.9}\n"
+        "- Email classify: {\"route\": \"email_classify\", \"confidence\": 0.9}\n"
         "- No tool needed: {\"route\": \"response\", \"confidence\": 0.9}\n"
         "- Multiple routes (chained): {\"routes\": [\n"
         "    {\"route\": \"web_search\", \"query\": \"...\"},\n"
@@ -261,7 +283,8 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- \"quels sont mes meetings importants cette semaine\" -> {\"route\": \"calendar_prioritize\", \"time_min\": \"aujourd'hui\", \"time_max\": \"dimanche\", \"confidence\": 0.95}\n"
         "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
         "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
-        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n\n"
+        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n"
+        "- \"classifie cet email\" (with email content) -> {\"route\": \"email_classify\", \"confidence\": 0.95}\n\n"
 
         "Multi-route examples (use \"routes\" array with depends_on):\n"
         "- \"c'est quoi INSTADEEP et ajoute un evenement InstaDeep vendredi prochain\" -> {\"routes\": [\n"
@@ -389,6 +412,17 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 "mcp_tools_needed": [],
             }
 
+        if task == "email_classify":
+            dt.set_method("deterministic")
+            dt.set_route("email_classify")
+            req = _build_email_classify_request(context, last_message_text)
+            return {
+                "route_key": "email_classify",
+                "email_classify_request": req,
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
         # 3. LLM routing
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()
@@ -437,6 +471,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                         "mcp_tools_needed": [],
                     }
 
+                if route == "email_classify":
+                    req = _build_email_classify_request(context, last_message_text)
+                    return {
+                        "route_key": "email_classify",
+                        "email_classify_request": req,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
                 if route == "web_search":
                     query = route_result.get("query") or last_message_text
                     dt.set_params({"query": query})
@@ -477,6 +520,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                     return {
                         "route_key": "doc_structure",
                         "doc_structure_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "email_classify":
+                    req = _build_email_classify_request(context, last_message_text)
+                    return {
+                        "route_key": "email_classify",
+                        "email_classify_request": req,
                         "needs_mcp_tools": False,
                         "mcp_tools_needed": [],
                     }

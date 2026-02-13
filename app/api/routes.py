@@ -130,10 +130,21 @@ class CalendarPrioritizeRequest(BaseModel):
     time_max: Optional[str] = None
     max_results: int = 10
 
+
 class CalendarReminderRequest(BaseModel):
-    """Request to check upcoming meeting reminders."""
-    hours_ahead: float = 2.0
-    max_results: int = 5
+    """Request to check meeting reminders."""
+    hours_ahead: int = 24
+    max_results: int = 10
+
+
+class EmailReplyRequest(BaseModel):
+    """Request to generate email reply suggestions."""
+    subject: str
+    body: str
+    sender: str
+    recipients: List[str]
+    user_id: Optional[str] = None
+    email_id: Optional[str] = None
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
@@ -424,6 +435,58 @@ async def search_calendar_events(request: CalendarSearchRequest) -> Dict:
     return {"status": "success", "result": result}
 
 
+@router.post("/email/reply-suggestions")
+async def get_email_reply_suggestions(request: EmailReplyRequest) -> Dict:
+    """
+    Generate email reply suggestions with different tones.
+
+    Request body:
+    {
+        "subject": "Original email subject",
+        "body": "Original email body",
+        "sender": "sender@example.com",
+        "recipients": ["recipient@example.com"],
+        "user_id": "optional_user_id",
+        "email_id": "optional_email_id"
+    }
+
+    Returns:
+    {
+        "replies": [
+            {"tone": "formal", "subject": "Re: ...", "body": "...", "reasoning": "..."},
+            {"tone": "friendly", "subject": "Re: ...", "body": "...", "reasoning": "..."},
+            {"tone": "brief", "subject": "Re: ...", "body": "...", "reasoning": "..."}
+        ],
+        "email_id": "...",
+        "classification": "high|medium|low"
+    }
+    """
+    from app.utils.config import load_config
+    
+    orchestrator = get_orchestrator_instance()
+    state = {
+        "messages": [],
+        "context": {
+            "subject": request.subject,
+            "body": request.body,
+            "sender": request.sender,
+            "recipients": request.recipients,
+            "user_id": request.user_id,
+            "email_id": request.email_id,
+            "task": "email_reply",
+        },
+        "email_reply_request": {},
+        "config": load_config(),
+    }
+
+    result = await orchestrator.graph.ainvoke(state)
+
+    if result.get("error"):
+        return {"error": result["error"]}
+
+    return result.get("email_reply_result", {})
+
+
 __all__ = [
     "router",  # Main export
     "health",
@@ -434,6 +497,7 @@ __all__ = [
     "delete_calendar_event",
     "update_calendar_event",
     "search_calendar_events",
+    "get_email_reply_suggestions",
     "RecommendationRequest",
     "CreateNoteRequest",
     "RecommendationResponse",
@@ -443,6 +507,7 @@ __all__ = [
     "CalendarDeleteRequest",
     "CalendarUpdateRequest",
     "CalendarSearchRequest",
+    "EmailReplyRequest",
     "ProcessRequest",
     "process_message",
 ]

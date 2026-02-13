@@ -153,3 +153,78 @@ def get_user_history(*args, **kwargs) -> List[dict]:
 def save_feedback(*args, **kwargs) -> bool:
     """Mock implementation for feedback saving."""
     return True
+
+# --- Gmail Draft Tools (via gmail.py service) ---
+
+@register_tool
+async def gmail_save_draft(user_id: str, email_id: str, subject: str, body: str, tone: str = "formal", recipients: Optional[List[str]] = None) -> Dict[str, Any]:
+    """
+    Save an email reply suggestion as a Gmail draft.
+    Delegates to gmail.py service.
+    """
+    from app.services.mcp.gmail import gmail_save_draft as _gmail_save_draft
+    return await _gmail_save_draft(user_id, email_id, subject, body, tone, recipients)
+
+@register_tool
+async def gmail_list_drafts(user_id: str) -> Dict[str, Any]:
+    """
+    List all unsent email drafts for a user.
+    Delegates to gmail.py service.
+    """
+    from app.services.mcp.gmail import gmail_list_drafts as _gmail_list_drafts
+    return await _gmail_list_drafts(user_id)
+
+@register_tool
+async def gmail_send_draft(user_id: str, draft_id: str) -> Dict[str, Any]:
+    """
+    Send a saved draft.
+    Delegates to gmail.py service.
+    """
+    from app.services.mcp.gmail import gmail_send_draft as _gmail_send_draft
+    return await _gmail_send_draft(user_id, draft_id)
+
+@register_tool
+async def gmail_delete_draft(user_id: str, draft_id: str) -> Dict[str, bool]:
+    """
+    Delete a draft without sending.
+    Delegates to gmail.py service.
+    """
+    from app.services.mcp.gmail import gmail_delete_draft as _gmail_delete_draft
+    return await _gmail_delete_draft(user_id, draft_id)
+
+@register_tool
+async def gmail_get_email(user_id: str, email_id: str) -> Dict[str, Any]:
+    """
+    Get email content by ID.
+    Retrieves email with subject, body, sender, and metadata.
+    """
+    from app.services.mcp.gmail import gmail_get_email as _gmail_get_email
+    return await _gmail_get_email(user_id, email_id)
+
+@register_tool
+async def gmail_add_label(user_id: str, email_id: str, label_name: str) -> Dict[str, Any]:
+    """
+    Add a label to an email.
+    Creates the label if it doesn't exist.
+    """
+    from app.services.mcp.gmail import gmail_add_label as _gmail_add_label
+    return await _gmail_add_label(user_id, email_id, label_name)
+
+@register_tool
+async def gmail_mark_as_read(user_id: str, email_id: str) -> Dict[str, Any]:
+    """
+    Mark an email as read.
+    Removes the UNREAD label from the email.
+    """
+    from app.services.mcp.gmail import gmail_mark_as_read as _gmail_mark_as_read
+    return await _gmail_mark_as_read(user_id, email_id)
+
+@register_tool
+async def gmail_archive(user_id: str, email_id: str) -> Dict[str, Any]:
+    """
+    Archive an email.
+    Removes the INBOX label, keeping the email accessible in All Mail.
+    """
+    from app.services.mcp.gmail import gmail_archive as _gmail_archive
+    return await _gmail_archive(user_id, email_id)
+

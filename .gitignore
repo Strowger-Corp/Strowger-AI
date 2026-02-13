@@ -50,6 +50,12 @@ manual_test_report.txt
 manual_test_report.txt
 # Environment configuration
 .env
+.env.*.backup
+
+# OAuth tokens and credentials
+gmail_token.json
+*_token.json
+client_secret*.json
 .env.local
 .env.*.local
 

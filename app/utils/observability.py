@@ -487,32 +487,6 @@ def _extract_node_metrics(node_name: str, result: Dict[str, Any]) -> Dict[str, A
                 metrics["top_topic"] = topics[0].get("label", "unknown")
                 metrics["top_score"] = topics[0].get("score", 0)
 
-    elif node_name == "doc_deadlines":
-        doc = result.get("doc_deadlines_result")
-        if isinstance(doc, dict):
-            deadlines = doc.get("deadlines", [])
-            metadata = doc.get("metadata", {})
-            metrics["total_deadlines"] = len(deadlines)
-            metrics["has_deadlines"] = metadata.get("has_deadlines", False)
-            metrics["urgency_summary"] = metadata.get("urgency_summary", {})
-
-    elif node_name == "email_classify":
-        doc = result.get("email_classify_result")
-        if isinstance(doc, dict):
-            metrics["importance"] = doc.get("importance", "unknown")
-            metrics["score"] = doc.get("score", 0)
-            metrics["category"] = doc.get("category", "unknown")
-
-    elif node_name == "email_reply":
-        doc = result.get("email_reply_result")
-        if isinstance(doc, dict):
-            replies = doc.get("replies", [])
-            metrics["suggestion_count"] = len(replies)
-            if replies:
-                metrics["tones_generated"] = [r.get("tone", "unknown") for r in replies]
-            metrics["classification_reused"] = doc.get("classification") is not None
-            metrics["uses_fallback"] = doc.get("uses_fallback", False)
-
     elif node_name == "decision":
         metrics["route"] = result.get("route_key")
         needs_mcp = result.get("needs_mcp_tools", False)

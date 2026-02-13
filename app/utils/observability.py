@@ -122,13 +122,6 @@ def _extract_node_metrics(node_name: str, result: Dict[str, Any]) -> Dict[str, A
                 metrics["top_topic"] = topics[0].get("label", "unknown")
                 metrics["top_score"] = topics[0].get("score", 0)
 
-    elif node_name == "email_classify":
-        doc = result.get("email_classify_result")
-        if isinstance(doc, dict):
-            metrics["importance"] = doc.get("importance", "unknown")
-            metrics["score"] = doc.get("score", 0)
-            metrics["category"] = doc.get("category", "unknown")
-
     elif node_name == "decision":
         metrics["route"] = result.get("route_key")
         needs_mcp = result.get("needs_mcp_tools", False)

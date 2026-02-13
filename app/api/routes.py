@@ -123,6 +123,7 @@ class ProcessRequest(BaseModel):
     session_id: Optional[str] = None
     context: Optional[Dict] = {}
 
+
 class CalendarPrioritizeRequest(BaseModel):
     """Request to prioritize calendar events."""
     time_min: Optional[str] = None

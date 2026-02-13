@@ -32,6 +32,10 @@ _DOC_STRUCTURE_KEYWORDS = [
     "structure", "plan", "sommaire", "outline",
     "headings", "titres", "sections", "paragraphes",
 ]
+_DOC_RECOMMEND_KEYWORDS = [
+    "recommend", "similar", "suggestion",
+    "recommande", "similaire", "like this",
+]
 
 
 # Helpers
@@ -92,6 +96,16 @@ def _build_doc_structure_request(context: Dict[str, Any], message_text: str) -> 
     }
 
 
+def _build_doc_recommend_request(context: Dict[str, Any], message_text: str) -> Dict[str, Any]:
+    """Build doc_recommend request from context."""
+    return {
+        "text": context.get("text", "") or message_text,
+        "user_id": context.get("user_id"),
+        "top_k": context.get("top_k", 5),
+        "use_topics": context.get("use_topics", True),
+    }
+
+
 def _keyword_fallback(message_text: str) -> dict | None:
     """Keyword-based fallback routing."""
     lower = message_text.lower() if message_text else ""
@@ -99,6 +113,8 @@ def _keyword_fallback(message_text: str) -> dict | None:
         return {"route": "email_classify"}
     if any(kw in lower for kw in _DOC_TOPICS_KEYWORDS):
         return {"route": "doc_topics"}
+    if any(kw in lower for kw in _DOC_RECOMMEND_KEYWORDS):
+        return {"route": "doc_recommend"}
     if any(kw in lower for kw in _DOC_STRUCTURE_KEYWORDS):
         return {"route": "doc_structure"}
     if any(kw in lower for kw in _DOC_DEADLINES_KEYWORDS):
@@ -173,7 +189,7 @@ def _tool_payload_to_mcp_call(tool_obj: Dict[str, Any], fallback_text: str, idx:
 # LLM router
 
 _VALID_ROUTES = {
-    "doc_topics", "doc_structure", "web_search", "response",
+    "doc_topics", "doc_structure", "doc_recommend", "web_search", "response",
     "calendar_list", "calendar_create", "calendar_delete",
     "calendar_update", "calendar_search",
     "calendar_prioritize", 
@@ -208,6 +224,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- route=calendar_prioritize: Prioritize upcoming meetings by importance. Add optionally \"time_min\", \"time_max\", \"max_results\".\n"
         "- route=doc_topics: Extract TOPICS/THEMES from an attached document. Use when user asks about themes, subjects, \"de quoi ca parle\".\n"
         "- route=doc_structure: Extract STRUCTURE of an attached document (headings, sections, lists). Use when user asks about structure, plan, sommaire.\n"
+        "- route=doc_recommend: Find similar/related documents based on content. Use when user asks for recommendations, similar documents, or related content.\n"
         "- route=response: General conversation, greetings, math, coding, anything answerable without tools or documents.\n\n"
 
         "CRITICAL OUTPUT RULES:\n"
@@ -242,6 +259,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "Document analysis rules:\n"
         "- doc_topics: ONLY when a document is attached AND user wants themes/topics.\n"
         "- doc_structure: ONLY when a document is attached AND user wants structure/outline.\n"
+        "- doc_recommend: When user asks for similar documents, recommendations, or 'documents like this'.\n"
         "- If user says \"analyse ce document\" with attached text -> doc_topics.\n"
         "- If user says \"donne moi le plan\" with attached text -> doc_structure.\n"
         "- If NO document attached, route to response even if user mentions documents.\n"
@@ -253,6 +271,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- Calendar create: {\"route\": \"calendar_create\", \"summary\": \"...\", \"start_time\": \"lundi prochain a 14h\", \"confidence\": 0.9}\n"
         "- Doc topics: {\"route\": \"doc_topics\", \"confidence\": 0.9}\n"
         "- Doc structure: {\"route\": \"doc_structure\", \"confidence\": 0.9}\n"
+        "- Doc recommend: {\"route\": \"doc_recommend\", \"confidence\": 0.9}\n"
         "- Email classify: {\"route\": \"email_classify\", \"confidence\": 0.9}\n"
         "- No tool needed: {\"route\": \"response\", \"confidence\": 0.9}\n"
         "- Multiple routes (chained): {\"routes\": [\n"
@@ -275,8 +294,7 @@ def _build_system_prompt(context: Dict[str, Any]) -> str:
         "- \"quels sont mes meetings importants cette semaine\" -> {\"route\": \"calendar_prioritize\", \"time_min\": \"aujourd'hui\", \"time_max\": \"dimanche\", \"confidence\": 0.95}\n"
         "- \"modifier la reunion avec Pierre pour 19h\" -> {\"route\": \"calendar_update\", \"summary\": \"Pierre\", \"start_time\": \"19h\", \"confidence\": 0.9}\n"
         "- \"analyse les themes de ce document\" (with document) -> {\"route\": \"doc_topics\", \"confidence\": 0.95}\n"
-        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n"
-        "- \"classifie cet email\" (with email content) -> {\"route\": \"email_classify\", \"confidence\": 0.95}\n\n"
+        "- \"donne moi le plan de ce texte\" (with document) -> {\"route\": \"doc_structure\", \"confidence\": 0.95}\n\n"
 
         "Multi-route examples (use \"routes\" array with depends_on):\n"
         "- \"c'est quoi INSTADEEP et ajoute un evenement InstaDeep vendredi prochain\" -> {\"routes\": [\n"
@@ -416,6 +434,17 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 "mcp_tools_needed": [],
             }
 
+        if task == "doc_recommend":
+            dt.set_method("deterministic")
+            dt.set_route("doc_recommend")
+            doc_request = _build_doc_recommend_request(context, last_message_text)
+            return {
+                "route_key": "doc_recommend",
+                "doc_recommend_request": doc_request,
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
         # 3. LLM routing
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()
@@ -460,6 +489,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                     return {
                         "route_key": "doc_structure",
                         "doc_structure_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "doc_recommend":
+                    doc_request = _build_doc_recommend_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_recommend",
+                        "doc_recommend_request": doc_request,
                         "needs_mcp_tools": False,
                         "mcp_tools_needed": [],
                     }
@@ -512,6 +550,15 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                     return {
                         "route_key": "doc_structure",
                         "doc_structure_request": doc_request,
+                        "needs_mcp_tools": False,
+                        "mcp_tools_needed": [],
+                    }
+
+                if route == "doc_recommend":
+                    doc_request = _build_doc_recommend_request(context, last_message_text)
+                    return {
+                        "route_key": "doc_recommend",
+                        "doc_recommend_request": doc_request,
                         "needs_mcp_tools": False,
                         "mcp_tools_needed": [],
                     }

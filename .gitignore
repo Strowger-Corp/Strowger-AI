@@ -72,3 +72,4 @@ data/chroma_db/
 
 # Test files
 test_real_embeddings.py
+tests/

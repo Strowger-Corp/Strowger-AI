@@ -32,6 +32,14 @@ _DOC_STRUCTURE_KEYWORDS = [
     "structure", "plan", "sommaire", "outline",
     "headings", "titres", "sections", "paragraphes",
 ]
+_DOC_RECOMMEND_KEYWORDS = [
+    "recommend", "recommande", "suggestion", "suggère", "suggest",
+    "similar", "similaire", "related", "lié", "associé",
+]
+_DOC_DEADLINES_KEYWORDS = [
+    "deadline", "deadlines", "échéance", "echeance", "due date",
+    "date limite", "délai", "delai", "urgent", "overdue",
+]
 
 
 # Helpers

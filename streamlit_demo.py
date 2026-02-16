@@ -346,177 +346,341 @@ with st.sidebar:
 # ---------------------------------------------------------------------------
 
 st.title("Strowger AI — Anticipation Demo")
-st.markdown("Select an incoming email. The system processes it **end-to-end** automatically.")
 
-# ---------------------------------------------------------------------------
-# Inbox simulation
-# ---------------------------------------------------------------------------
+tab_email, tab_autonomous = st.tabs(["📧 Email Pipeline", "🤖 Autonomous Assistant"])
 
-st.markdown("### Inbox")
+# =========================================================================
+# TAB 1 — Email Pipeline
+# =========================================================================
 
-# Render emails as clickable cards
-email_names = list(SAMPLE_EMAILS.keys())
+with tab_email:
+    st.markdown("Select an incoming email. The system processes it **end-to-end** automatically.")
 
-cols = st.columns(len(email_names))
-for col, name in zip(cols, email_names):
-    email = SAMPLE_EMAILS[name]
-    with col:
-        st.markdown(
-            f"**{email['sender_name']}** &nbsp; `{email['time']}`\n\n"
-            f"**{email['subject']}**\n\n"
-            f"{email['body'][:80]}..."
-        )
+    st.markdown("### Inbox")
 
-selected_email_name = st.selectbox(
-    "Select email to process",
-    email_names,
-    label_visibility="collapsed",
-)
+    email_names = list(SAMPLE_EMAILS.keys())
 
-email = SAMPLE_EMAILS[selected_email_name]
-
-# Show full email
-with st.expander(f"Full email from {email['sender_name']}", expanded=True):
-    st.markdown(f"**From:** {email['sender_name']} &lt;{email['sender']}&gt;")
-    st.markdown(f"**Subject:** {email['subject']}")
-    st.markdown(f"**Time:** {email['time']}")
-    st.divider()
-    st.markdown(email["body"])
-
-# ---------------------------------------------------------------------------
-# Process button
-# ---------------------------------------------------------------------------
-
-if st.button(
-    "Process Email  —  Run Anticipation Pipeline",
-    type="primary",
-    use_container_width=True,
-):
-    fields = {
-        "subject": email["subject"],
-        "body": email["body"],
-        "sender": email["sender"],
-    }
-    total = len(PIPELINE_STEPS)
-    step_results = []
-    total_time = 0.0
-
-    # -- Progress bar --
-    st.markdown("---")
-    st.markdown("### Pipeline")
-    progress_bar = st.progress(0)
-    status_placeholder = st.empty()
-
-    for i, step in enumerate(PIPELINE_STEPS):
-        # Update progress display
-        progress_bar.progress(i / total)
-        labels = []
-        for j, s in enumerate(PIPELINE_STEPS):
-            if j < i:
-                labels.append(f"✅ {s['icon']} {s['label']}")
-            elif j == i:
-                labels.append(f"🔄 **{s['icon']} {s['label']}...**")
-            else:
-                labels.append(f"⬜ {s['icon']} {s['label']}")
-        status_placeholder.markdown(" &nbsp;→&nbsp; ".join(labels))
-
-        # Execute
-        request_data = step["build_request"](fields, step_results)
-        t0 = time.time()
-
-        if request_data is None:
-            duration = time.time() - t0
-            total_time += duration
-            step_results.append({
-                "step": step,
-                "result": {"response": "Skipped — no deadlines found", "status": "skipped"},
-                "duration": duration,
-                "success": False,
-            })
-            continue
-
-        try:
-            result = call_process(
-                request_data["message"],
-                request_data.get("context", {}),
+    cols = st.columns(len(email_names))
+    for col, name in zip(cols, email_names):
+        e = SAMPLE_EMAILS[name]
+        with col:
+            st.markdown(
+                f"**{e['sender_name']}** &nbsp; `{e['time']}`\n\n"
+                f"**{e['subject']}**\n\n"
+                f"{e['body'][:80]}..."
             )
-            duration = time.time() - t0
-            total_time += duration
-            step_results.append({
-                "step": step,
-                "result": result,
-                "duration": duration,
-                "success": result.get("status") != "error",
-            })
-        except Exception as e:
-            duration = time.time() - t0
-            total_time += duration
-            step_results.append({
-                "step": step,
-                "result": {"response": str(e), "status": "error"},
-                "duration": duration,
-                "success": False,
-            })
 
-    # Final progress
-    progress_bar.progress(1.0)
-    final_labels = []
-    for j, s in enumerate(PIPELINE_STEPS):
-        ok = step_results[j]["success"] if j < len(step_results) else False
-        icon = "✅" if ok else "❌"
-        final_labels.append(f"{icon} {s['icon']} {s['label']}")
-    status_placeholder.markdown(" &nbsp;→&nbsp; ".join(final_labels))
-
-    # -- Metrics --
-    st.markdown("---")
-    mcols = st.columns(4)
-    mcols[0].metric("Steps", total)
-    mcols[1].metric("Total Time", f"{total_time:.1f}s")
-    mcols[2].metric("Avg / Step", f"{total_time / total:.1f}s")
-    mcols[3].metric(
-        "Success",
-        f"{sum(1 for r in step_results if r['success'])}/{total}",
+    selected_email_name = st.selectbox(
+        "Select email to process",
+        email_names,
+        label_visibility="collapsed",
     )
 
-    # -- Detailed results --
-    st.markdown("---")
-    st.markdown("### Results")
+    email = SAMPLE_EMAILS[selected_email_name]
 
-    for i, sr in enumerate(step_results):
-        step = sr["step"]
-        result = sr["result"]
-        duration = sr["duration"]
-        success = sr["success"]
-        action = step["action"]
+    with st.expander(f"Full email from {email['sender_name']}", expanded=True):
+        st.markdown(f"**From:** {email['sender_name']} &lt;{email['sender']}&gt;")
+        st.markdown(f"**Subject:** {email['subject']}")
+        st.markdown(f"**Time:** {email['time']}")
+        st.divider()
+        st.markdown(email["body"])
 
-        status_icon = "✅" if success else "❌"
-        with st.expander(
-            f"{status_icon} Step {i + 1}: {step['icon']} {step['label']}  ({duration:.1f}s)",
-            expanded=True,
-        ):
-            if not success:
-                st.error(result.get("response", "Step failed"))
+    if st.button(
+        "Process Email  —  Run Anticipation Pipeline",
+        type="primary",
+        use_container_width=True,
+    ):
+        fields = {
+            "subject": email["subject"],
+            "body": email["body"],
+            "sender": email["sender"],
+        }
+        total = len(PIPELINE_STEPS)
+        step_results = []
+        total_time = 0.0
+
+        st.markdown("---")
+        st.markdown("### Pipeline")
+        progress_bar = st.progress(0)
+        status_placeholder = st.empty()
+
+        for i, step in enumerate(PIPELINE_STEPS):
+            progress_bar.progress(i / total)
+            labels = []
+            for j, s in enumerate(PIPELINE_STEPS):
+                if j < i:
+                    labels.append(f"✅ {s['icon']} {s['label']}")
+                elif j == i:
+                    labels.append(f"🔄 **{s['icon']} {s['label']}...**")
+                else:
+                    labels.append(f"⬜ {s['icon']} {s['label']}")
+            status_placeholder.markdown(" &nbsp;→&nbsp; ".join(labels))
+
+            request_data = step["build_request"](fields, step_results)
+            t0 = time.time()
+
+            if request_data is None:
+                duration = time.time() - t0
+                total_time += duration
+                step_results.append({
+                    "step": step,
+                    "result": {"response": "Skipped — no deadlines found", "status": "skipped"},
+                    "duration": duration,
+                    "success": False,
+                })
                 continue
 
-            response_text = result.get("response", "")
-            renderer = RENDERERS.get(action)
-            if renderer:
-                renderer(response_text)
-            else:
-                st.markdown(response_text or "_No content_")
+            try:
+                result = call_process(
+                    request_data["message"],
+                    request_data.get("context", {}),
+                )
+                duration = time.time() - t0
+                total_time += duration
+                step_results.append({
+                    "step": step,
+                    "result": result,
+                    "duration": duration,
+                    "success": result.get("status") != "error",
+                })
+            except Exception as e:
+                duration = time.time() - t0
+                total_time += duration
+                step_results.append({
+                    "step": step,
+                    "result": {"response": str(e), "status": "error"},
+                    "duration": duration,
+                    "success": False,
+                })
 
-    # -- Anticipation summary --
-    st.markdown("---")
-    st.info(
-        "**🧠 What the system anticipated**\n\n"
-        f"From a single email by **{email['sender_name']}**, the system:\n"
-        "1. **Classified** the email by importance and category\n"
-        "2. **Generated** reply suggestions in multiple tones\n"
-        "3. **Extracted** all deadlines and due dates\n"
-        "4. **Checked** your calendar for scheduling conflicts\n"
-        "5. **Added** the deadlines to your calendar\n\n"
-        "*No manual steps required — the AI anticipated every follow-up action.*"
+        progress_bar.progress(1.0)
+        final_labels = []
+        for j, s in enumerate(PIPELINE_STEPS):
+            ok = step_results[j]["success"] if j < len(step_results) else False
+            icon = "✅" if ok else "❌"
+            final_labels.append(f"{icon} {s['icon']} {s['label']}")
+        status_placeholder.markdown(" &nbsp;→&nbsp; ".join(final_labels))
+
+        st.markdown("---")
+        mcols = st.columns(4)
+        mcols[0].metric("Steps", total)
+        mcols[1].metric("Total Time", f"{total_time:.1f}s")
+        mcols[2].metric("Avg / Step", f"{total_time / total:.1f}s")
+        mcols[3].metric(
+            "Success",
+            f"{sum(1 for r in step_results if r['success'])}/{total}",
+        )
+
+        st.markdown("---")
+        st.markdown("### Results")
+
+        for i, sr in enumerate(step_results):
+            step = sr["step"]
+            result = sr["result"]
+            duration = sr["duration"]
+            success = sr["success"]
+            action = step["action"]
+
+            status_icon = "✅" if success else "❌"
+            with st.expander(
+                f"{status_icon} Step {i + 1}: {step['icon']} {step['label']}  ({duration:.1f}s)",
+                expanded=True,
+            ):
+                if not success:
+                    st.error(result.get("response", "Step failed"))
+                    continue
+
+                response_text = result.get("response", "")
+                renderer = RENDERERS.get(action)
+                if renderer:
+                    renderer(response_text)
+                else:
+                    st.markdown(response_text or "_No content_")
+
+        st.markdown("---")
+        st.info(
+            "**🧠 What the system anticipated**\n\n"
+            f"From a single email by **{email['sender_name']}**, the system:\n"
+            "1. **Classified** the email by importance and category\n"
+            "2. **Generated** reply suggestions in multiple tones\n"
+            "3. **Extracted** all deadlines and due dates\n"
+            "4. **Checked** your calendar for scheduling conflicts\n"
+            "5. **Added** the deadlines to your calendar\n\n"
+            "*No manual steps required — the AI anticipated every follow-up action.*"
+        )
+
+
+# =========================================================================
+# TAB 2 — Autonomous Assistant
+# =========================================================================
+
+AUTONOMOUS_STEPS = [
+    {
+        "label": "Scanning calendar (next 24h)",
+        "icon": "📅",
+        "build_request": lambda: {
+            "message": "montre mon agenda des prochaines 24 heures",
+            "context": {},
+        },
+    },
+    {
+        "label": "Prioritizing upcoming events",
+        "icon": "⭐",
+        "build_request": lambda: {
+            "message": "prioritize my meetings for tomorrow",
+            "context": {},
+        },
+    },
+    {
+        "label": "Generating preparation briefs",
+        "icon": "📝",
+        "build_request": lambda: {
+            "message": (
+                "For each of my upcoming meetings, generate a short preparation brief: "
+                "what the meeting is about, what I should prepare, and key talking points."
+            ),
+            "context": {},
+        },
+    },
+    {
+        "label": "Checking for deadline conflicts",
+        "icon": "⚠️",
+        "build_request": lambda: {
+            "message": (
+                "Check if any of my upcoming deadlines conflict with my meetings. "
+                "Suggest time blocks for focused work."
+            ),
+            "context": {},
+        },
+    },
+]
+
+
+def render_autonomous_event(text: str, step_label: str):
+    """Format autonomous step output as readable cards."""
+    st.markdown(text or "_No data_")
+
+
+with tab_autonomous:
+    st.markdown(
+        "The assistant **proactively** scans your calendar, identifies what needs attention, "
+        "and takes action — **no questions asked**."
     )
+
+    st.markdown("### How it works")
+    auto_cols = st.columns(4)
+    auto_steps_info = [
+        ("📅", "Scan", "Fetches your next 24h of events"),
+        ("⭐", "Prioritize", "Ranks meetings by importance"),
+        ("📝", "Prepare", "Generates briefs for each meeting"),
+        ("⚠️", "Protect", "Detects conflicts, blocks focus time"),
+    ]
+    for col, (icon, title, desc) in zip(auto_cols, auto_steps_info):
+        with col:
+            st.markdown(f"### {icon}\n**{title}**\n\n{desc}")
+
+    st.markdown("---")
+
+    if st.button(
+        "Start Autonomous Assistant",
+        type="primary",
+        use_container_width=True,
+        key="auto_start",
+    ):
+        total = len(AUTONOMOUS_STEPS)
+        auto_results = []
+        total_time = 0.0
+
+        progress = st.progress(0)
+        status = st.empty()
+
+        for i, step in enumerate(AUTONOMOUS_STEPS):
+            progress.progress(i / total)
+            labels = []
+            for j, s in enumerate(AUTONOMOUS_STEPS):
+                if j < i:
+                    labels.append(f"✅ {s['icon']}")
+                elif j == i:
+                    labels.append(f"🔄 **{s['icon']} {s['label']}...**")
+                else:
+                    labels.append(f"⬜ {s['icon']}")
+            status.markdown(" &nbsp;→&nbsp; ".join(labels))
+
+            request_data = step["build_request"]()
+            t0 = time.time()
+            try:
+                result = call_process(
+                    request_data["message"],
+                    request_data.get("context", {}),
+                )
+                duration = time.time() - t0
+                total_time += duration
+                auto_results.append({
+                    "step": step,
+                    "result": result,
+                    "duration": duration,
+                    "success": result.get("status") != "error",
+                })
+            except Exception as e:
+                duration = time.time() - t0
+                total_time += duration
+                auto_results.append({
+                    "step": step,
+                    "result": {"response": str(e), "status": "error"},
+                    "duration": duration,
+                    "success": False,
+                })
+
+        progress.progress(1.0)
+        final = []
+        for j, s in enumerate(AUTONOMOUS_STEPS):
+            ok = auto_results[j]["success"] if j < len(auto_results) else False
+            final.append(f"{'✅' if ok else '❌'} {s['icon']} {s['label']}")
+        status.markdown(" &nbsp;→&nbsp; ".join(final))
+
+        # -- Metrics --
+        st.markdown("---")
+        mcols = st.columns(3)
+        mcols[0].metric("Actions Taken", total)
+        mcols[1].metric("Total Time", f"{total_time:.1f}s")
+        mcols[2].metric(
+            "Success",
+            f"{sum(1 for r in auto_results if r['success'])}/{total}",
+        )
+
+        # -- Results --
+        st.markdown("---")
+        st.markdown("### Assistant Actions")
+
+        for i, ar in enumerate(auto_results):
+            step = ar["step"]
+            result = ar["result"]
+            duration = ar["duration"]
+            success = ar["success"]
+
+            icon = "✅" if success else "❌"
+            with st.expander(
+                f"{icon} {step['icon']} {step['label']}  ({duration:.1f}s)",
+                expanded=True,
+            ):
+                if success:
+                    st.markdown(result.get("response", "_No content_"))
+                else:
+                    st.error(result.get("response", "Action failed"))
+
+        # -- Summary --
+        st.markdown("---")
+        now = datetime.now().strftime("%H:%M")
+        st.success(
+            f"**🤖 Autonomous scan complete** ({now})\n\n"
+            "The assistant:\n"
+            "1. **Scanned** your calendar for the next 24 hours\n"
+            "2. **Prioritized** your meetings by importance\n"
+            "3. **Prepared** briefing notes for each meeting\n"
+            "4. **Detected** conflicts and suggested focus time\n\n"
+            "*All actions were taken autonomously — zero human intervention.*"
+        )
+
 
 # ---------------------------------------------------------------------------
 # Footer

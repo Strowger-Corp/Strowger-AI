@@ -42,7 +42,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Classifying email",
                 "icon": "📧",
                 "action": "email_classify",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "classifie cet email",
                     "context": {
                         "task": "email_classify",
@@ -56,7 +56,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Generating reply suggestions",
                 "icon": "💬",
                 "action": "email_reply",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "reply to this email",
                     "context": {
                         "task": "email_reply",
@@ -70,7 +70,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Extracting deadlines from email",
                 "icon": "⏰",
                 "action": "doc_deadlines",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "extract deadlines",
                     "context": {
                         "task": "doc_deadlines",
@@ -82,10 +82,17 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Checking calendar for conflicts",
                 "icon": "📅",
                 "action": "calendar_check",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "montre mon agenda de cette semaine",
                     "context": {},
                 },
+            },
+            {
+                "label": "Adding deadlines to calendar",
+                "icon": "📅",
+                "action": "calendar_create_from_deadlines",
+                "depends_on": 2,
+                "build_request": lambda fields, prev: _build_calendar_from_deadlines(prev),
             },
         ],
     },
@@ -116,7 +123,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Extracting topics",
                 "icon": "📑",
                 "action": "doc_topics",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "quels sont les sujets de ce document",
                     "context": {"task": "doc_topics", "text": fields["text"]},
                 },
@@ -125,7 +132,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Analyzing document structure",
                 "icon": "🏗️",
                 "action": "doc_structure",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "analyse la structure",
                     "context": {"task": "doc_structure", "text": fields["text"]},
                 },
@@ -134,10 +141,17 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Detecting deadlines",
                 "icon": "⏰",
                 "action": "doc_deadlines",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "extract deadlines",
                     "context": {"task": "doc_deadlines", "text": fields["text"]},
                 },
+            },
+            {
+                "label": "Adding deadlines to calendar",
+                "icon": "📅",
+                "action": "calendar_create_from_deadlines",
+                "depends_on": 2,
+                "build_request": lambda fields, prev: _build_calendar_from_deadlines(prev),
             },
         ],
     },
@@ -149,7 +163,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Fetching your calendar",
                 "icon": "📅",
                 "action": "calendar_list",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "montre mon agenda de cette semaine",
                     "context": {},
                 },
@@ -158,7 +172,7 @@ ANTICIPATION_SCENARIOS = {
                 "label": "Prioritizing events",
                 "icon": "⭐",
                 "action": "calendar_prioritize",
-                "build_request": lambda fields: {
+                "build_request": lambda fields, prev: {
                     "message": "prioritize my meetings for the week",
                     "context": {},
                 },
@@ -178,6 +192,41 @@ STEP_STATUS_ICONS = {
     "done": "✅",
     "error": "❌",
 }
+
+# ---------------------------------------------------------------------------
+# Deadline → Calendar helper
+# ---------------------------------------------------------------------------
+
+def _parse_deadlines_from_result(step_results: list) -> list:
+    """Extract deadline list from a previous step result."""
+    for sr in step_results:
+        if sr["step"]["action"] == "doc_deadlines" and sr["success"]:
+            response_text = sr["result"].get("response", "")
+            try:
+                data = json.loads(response_text)
+                return data.get("deadlines", [])
+            except (json.JSONDecodeError, TypeError):
+                pass
+    return []
+
+
+def _build_calendar_from_deadlines(step_results: list) -> dict | None:
+    """Build a calendar creation request from extracted deadlines."""
+    deadlines = _parse_deadlines_from_result(step_results)
+    if not deadlines:
+        return None
+    # Build a natural language message asking to create all deadlines as events
+    parts = []
+    for dl in deadlines:
+        date = dl.get("date", "")
+        desc = dl.get("description", "")
+        parts.append(f"- {desc} ({date})")
+    deadline_list = "\n".join(parts)
+    return {
+        "message": f"ajoute ces deadlines à mon agenda:\n{deadline_list}",
+        "context": {},
+    }
+
 
 # ---------------------------------------------------------------------------
 # API helpers
@@ -367,8 +416,21 @@ for tab, name in zip(tabs, scenario_names):
                                 st.markdown(f"⬜ {s['icon']} {s['label']}")
 
                 # Execute the step
-                request_data = step["build_request"](fields)
+                request_data = step["build_request"](fields, step_results)
                 t0 = time.time()
+
+                # If build_request returned None, the dependency had no data
+                if request_data is None:
+                    duration = time.time() - t0
+                    total_time += duration
+                    step_results.append({
+                        "step": step,
+                        "result": {"response": "Skipped — no data from previous step", "status": "skipped"},
+                        "duration": duration,
+                        "success": False,
+                    })
+                    continue
+
                 try:
                     result = call_process(
                         request_data["message"],
@@ -451,7 +513,8 @@ for tab, name in zip(tabs, scenario_names):
                     "1. **Classified** the email by importance and category\n"
                     "2. **Generated** reply suggestions in multiple tones\n"
                     "3. **Extracted** deadlines mentioned in the email\n"
-                    "4. **Checked** your calendar for scheduling conflicts\n\n"
+                    "4. **Checked** your calendar for scheduling conflicts\n"
+                    "5. **Added** the deadlines to your calendar as events\n\n"
                     "*No manual steps required — the AI anticipated every follow-up action.*"
                 )
             elif name == "📄 Document Intelligence":
@@ -459,8 +522,10 @@ for tab, name in zip(tabs, scenario_names):
                     "From a **single document**, the system automatically:\n"
                     "1. **Identified** the key topics and themes\n"
                     "2. **Analyzed** the document structure and sections\n"
-                    "3. **Detected** all deadlines and due dates\n\n"
-                    "*The AI understood the document needed multi-dimensional analysis.*"
+                    "3. **Detected** all deadlines and due dates\n"
+                    "4. **Added** the deadlines to your calendar\n\n"
+                    "*The AI understood the document needed multi-dimensional analysis "
+                    "and proactively scheduled the deadlines.*"
                 )
             elif name == "📅 Smart Calendar Assistant":
                 st.info(

@@ -425,6 +425,69 @@ async def decision_node(state: AgentState) -> Dict[str, Any]:
                 "mcp_tools_needed": [],
             }
 
+        if task == "doc_deadlines":
+            dt.set_method("deterministic")
+            dt.set_route("doc_deadlines")
+            return {
+                "route_key": "doc_deadlines",
+                "doc_deadlines_request": {
+                    "text": context.get("text", "") or last_message_text,
+                    "mode": context.get("mode", "fast"),
+                    "language": context.get("language", "auto"),
+                    "urgency_threshold": context.get("urgency_threshold", "low"),
+                },
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
+        if task == "doc_recommend":
+            dt.set_method("deterministic")
+            dt.set_route("doc_recommend")
+            return {
+                "route_key": "doc_recommend",
+                "doc_recommend_request": {
+                    "text": context.get("text", "") or last_message_text,
+                    "top_k": context.get("top_k", 5),
+                    "user_id": context.get("user_id"),
+                    "use_topics": context.get("use_topics", True),
+                },
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
+        if task == "email_classify":
+            dt.set_method("deterministic")
+            dt.set_route("email_classify")
+            return {
+                "route_key": "email_classify",
+                "email_classify_request": {
+                    "subject": context.get("subject", ""),
+                    "body": context.get("body", "") or context.get("text", ""),
+                    "sender": context.get("sender", ""),
+                    "recipients": context.get("recipients", []),
+                    "user_id": context.get("user_id"),
+                },
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
+        if task == "email_reply":
+            dt.set_method("deterministic")
+            dt.set_route("email_reply")
+            return {
+                "route_key": "email_reply",
+                "email_reply_request": {
+                    "subject": context.get("subject", ""),
+                    "body": context.get("body", "") or context.get("text", ""),
+                    "sender": context.get("sender", ""),
+                    "recipients": context.get("recipients", []),
+                    "user_id": context.get("user_id"),
+                    "email_id": context.get("email_id"),
+                },
+                "needs_mcp_tools": False,
+                "mcp_tools_needed": [],
+            }
+
         # 3. LLM routing
         if isinstance(last_message, HumanMessage):
             config = state.get("config") or load_config()

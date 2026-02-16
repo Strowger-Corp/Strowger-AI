@@ -25,9 +25,10 @@ from app.nodes import (
     decision_node,
     doc_topics_node,
     doc_structure_node,
+    doc_deadlines_node,
+    doc_recommend_node,
     email_classify_node,
     email_reply_node,
-    doc_recommend_node,
     response_node,
     error_handler_node,
 )
@@ -69,6 +70,10 @@ class Orchestrator:
         workflow.add_node("mcp_tools", mcp_tool_node)
         workflow.add_node("doc_topics", doc_topics_node)
         workflow.add_node("doc_structure", doc_structure_node)
+        workflow.add_node("doc_deadlines", doc_deadlines_node)
+        workflow.add_node("doc_recommend", doc_recommend_node)
+        workflow.add_node("email_classify", email_classify_node)
+        workflow.add_node("email_reply", email_reply_node)
         workflow.add_node("response", response_node)
         workflow.add_node("error_handler", error_handler_node)
 
@@ -82,6 +87,10 @@ class Orchestrator:
                 "mcp_tools": "mcp_tools",
                 "doc_topics": "doc_topics",
                 "doc_structure": "doc_structure",
+                "doc_deadlines": "doc_deadlines",
+                "doc_recommend": "doc_recommend",
+                "email_classify": "email_classify",
+                "email_reply": "email_reply",
                 "response": "response",
                 "error": "error_handler",
             }
@@ -89,32 +98,15 @@ class Orchestrator:
 
         workflow.add_edge("mcp_tools", "decision")
 
-        workflow.add_conditional_edges(
-            "doc_topics",
-            self._route_doc_topics,
-            {
-                "error_handler": "error_handler",
-                "end": END
-            }
-        )
+        for node_name in ("doc_topics", "doc_structure", "doc_deadlines",
+                          "doc_recommend", "email_classify", "email_reply",
+                          "response"):
+            workflow.add_conditional_edges(
+                node_name,
+                self._route_node_end,
+                {"error_handler": "error_handler", "end": END},
+            )
 
-        workflow.add_conditional_edges(
-            "doc_structure",
-            self._route_doc_structure,
-            {
-                "error_handler": "error_handler",
-                "end": END
-            }
-        )
-
-        workflow.add_conditional_edges(
-            "response",
-            self._route_response,
-            {
-                "error_handler": "error_handler",
-                "end": END
-            }
-        )
         workflow.add_edge("error_handler", END)
 
         return workflow.compile()
@@ -122,25 +114,15 @@ class Orchestrator:
     def _route_decision(self, state: AgentState) -> str:
         if state.get("error"):
             return "error"
-        if state.get("route_key") == "doc_topics":
-            return "doc_topics"
-        if state.get("route_key") == "doc_structure":
-            return "doc_structure"
+        route_key = state.get("route_key")
+        if route_key in ("doc_topics", "doc_structure", "doc_deadlines",
+                         "doc_recommend", "email_classify", "email_reply"):
+            return route_key
         if state.get("needs_mcp_tools"):
             return "mcp_tools"
         return "response"
 
-    def _route_doc_topics(self, state: AgentState) -> str:
-        if state.get("error"):
-            return "error_handler"
-        return "end"
-
-    def _route_doc_structure(self, state: AgentState) -> str:
-        if state.get("error"):
-            return "error_handler"
-        return "end"
-
-    def _route_response(self, state: AgentState) -> str:
+    def _route_node_end(self, state: AgentState) -> str:
         if state.get("error"):
             return "error_handler"
         return "end"
@@ -166,7 +148,10 @@ class Orchestrator:
                     "mcp_tools_needed": [],
                     "doc_topics_request": None,
                     "doc_structure_request": None,
+                    "doc_deadlines_request": None,
                     "doc_recommend_request": None,
+                    "email_classify_request": None,
+                    "email_reply_request": None,
                     "route_key": None,
                     "error": None,
                 }
@@ -205,7 +190,10 @@ class Orchestrator:
             "mcp_tools_needed": [],
             "doc_topics_request": None,
             "doc_structure_request": None,
+            "doc_deadlines_request": None,
             "doc_recommend_request": None,
+            "email_classify_request": None,
+            "email_reply_request": None,
             "route_key": None,
             "error": None,
         }

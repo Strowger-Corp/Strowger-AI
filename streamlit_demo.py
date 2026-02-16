@@ -8,7 +8,7 @@ import streamlit as st
 import requests
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 API_BASE = "http://localhost:8000"
 
@@ -330,6 +330,13 @@ with st.sidebar:
         "**Zero manual steps.**"
     )
     st.divider()
+    st.subheader("Smart Meeting Prep")
+    st.markdown(
+        "MCP-driven preparation pipeline:\n\n"
+        "**2h before** → anticipation briefs\n"
+        "**30min before** → executive summaries"
+    )
+    st.divider()
     st.markdown(
         "```\n"
         "Email → LangGraph Decision\n"
@@ -338,6 +345,12 @@ with st.sidebar:
         "  ├─ deadlines (dates)\n"
         "  ├─ calendar  (conflicts)\n"
         "  └─ create    (add events)\n"
+        "\n"
+        "MCP Calendar → Smart Prep\n"
+        "  ├─ 2h:  fetch + prioritize\n"
+        "  ├─ 2h:  anticipation briefs\n"
+        "  ├─ 30m: fetch imminent\n"
+        "  └─ 30m: executive summary\n"
         "```"
     )
 
@@ -347,7 +360,11 @@ with st.sidebar:
 
 st.title("Strowger AI — Anticipation Demo")
 
-tab_email, tab_autonomous = st.tabs(["📧 Email Pipeline", "🤖 Autonomous Assistant"])
+tab_email, tab_autonomous, tab_mcp_prep = st.tabs([
+    "📧 Email Pipeline",
+    "🤖 Autonomous Assistant",
+    "🎯 Smart Meeting Prep",
+])
 
 # =========================================================================
 # TAB 1 — Email Pipeline
@@ -679,6 +696,271 @@ with tab_autonomous:
             "3. **Prepared** briefing notes for each meeting\n"
             "4. **Detected** conflicts and suggested focus time\n\n"
             "*All actions were taken autonomously — zero human intervention.*"
+        )
+
+
+# =========================================================================
+# TAB 3 — Smart Meeting Prep (MCP-driven)
+# =========================================================================
+
+def _call_calendar_reminder(hours_ahead: float) -> dict:
+    """Call the calendar reminder REST endpoint."""
+    try:
+        r = requests.post(
+            f"{API_BASE}/calendar/events/reminder",
+            json={"hours_ahead": hours_ahead, "max_results": 10},
+            timeout=30,
+        )
+        return r.json()
+    except Exception as e:
+        return {"status": "error", "result": str(e)}
+
+
+def _call_calendar_prioritize(hours: int = 3) -> dict:
+    """Call the calendar prioritize REST endpoint."""
+    now = datetime.now()
+    t_max = (now + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
+    try:
+        r = requests.post(
+            f"{API_BASE}/calendar/events/prioritize",
+            json={"time_max": t_max, "max_results": 10},
+            timeout=30,
+        )
+        return r.json()
+    except Exception as e:
+        return {"status": "error", "result": str(e)}
+
+
+MCP_PREP_STEPS = [
+    # ---------- 2-hour anticipation window ----------
+    {
+        "label": "Fetching events in the next 2 hours",
+        "icon": "📅",
+        "window": "2h",
+        "build_request": lambda _ctx: {
+            "_direct_call": "reminder",
+            "hours_ahead": 2.0,
+        },
+    },
+    {
+        "label": "Prioritizing upcoming meetings",
+        "icon": "⭐",
+        "window": "2h",
+        "build_request": lambda _ctx: {
+            "_direct_call": "prioritize",
+            "hours": 2,
+        },
+    },
+    {
+        "label": "Generating anticipation briefs (2h window)",
+        "icon": "📝",
+        "window": "2h",
+        "build_request": lambda ctx: {
+            "message": (
+                "Here are my meetings in the next 2 hours:\n"
+                f"{ctx.get('events_2h', 'No events')}\n\n"
+                "For EACH meeting generate:\n"
+                "1. What the meeting is likely about\n"
+                "2. What I should prepare (documents, data, questions)\n"
+                "3. Key talking points\n"
+                "4. Suggested actions to take BEFORE the meeting"
+            ),
+            "context": {},
+        },
+    },
+    # ---------- 30-minute imminent window ----------
+    {
+        "label": "Fetching events in the next 30 minutes",
+        "icon": "🔔",
+        "window": "30min",
+        "build_request": lambda _ctx: {
+            "_direct_call": "reminder",
+            "hours_ahead": 0.5,
+        },
+    },
+    {
+        "label": "Generating executive summary (30min window)",
+        "icon": "⚡",
+        "window": "30min",
+        "build_request": lambda ctx: {
+            "message": (
+                "These meetings start in less than 30 minutes:\n"
+                f"{ctx.get('events_30min', 'No events')}\n\n"
+                "For EACH meeting, give me a SHORT executive summary:\n"
+                "- One-line purpose\n"
+                "- Key attendees to watch for\n"
+                "- The ONE thing I must not forget\n"
+                "- Suggested opening line\n"
+                "Keep it concise — I'm about to walk in."
+            ),
+            "context": {},
+        },
+    },
+]
+
+
+with tab_mcp_prep:
+    st.markdown(
+        "The system uses **MCP tools** to scan your calendar and automatically "
+        "prepares you at two key moments:"
+    )
+
+    pcol1, pcol2 = st.columns(2)
+    with pcol1:
+        st.markdown(
+            "### 📝 2 hours before\n"
+            "- Fetches upcoming events via MCP\n"
+            "- Prioritizes by importance\n"
+            "- Generates **anticipation briefs**\n"
+            "  (prep docs, talking points, actions)"
+        )
+    with pcol2:
+        st.markdown(
+            "### ⚡ 30 minutes before\n"
+            "- Fetches imminent events via MCP\n"
+            "- Generates **executive summaries**\n"
+            "  (purpose, key people, opening line)\n"
+            "- Last-minute quick-read format"
+        )
+
+    st.markdown("---")
+
+    if st.button(
+        "Run Smart Meeting Prep",
+        type="primary",
+        use_container_width=True,
+        key="mcp_prep_start",
+    ):
+        total = len(MCP_PREP_STEPS)
+        prep_results = []
+        total_time = 0.0
+        ctx = {}  # shared context between steps
+
+        progress = st.progress(0)
+        status = st.empty()
+
+        for i, step in enumerate(MCP_PREP_STEPS):
+            progress.progress(i / total)
+
+            # Status line
+            labels = []
+            for j, s in enumerate(MCP_PREP_STEPS):
+                if j < i:
+                    labels.append(f"✅ {s['icon']}")
+                elif j == i:
+                    labels.append(f"🔄 **{s['icon']} {s['label']}...**")
+                else:
+                    labels.append(f"⬜ {s['icon']}")
+            status.markdown(" &nbsp;→&nbsp; ".join(labels))
+
+            request_data = step["build_request"](ctx)
+            t0 = time.time()
+
+            try:
+                if request_data.get("_direct_call") == "reminder":
+                    result_raw = _call_calendar_reminder(request_data["hours_ahead"])
+                    result = {
+                        "response": result_raw.get("result", ""),
+                        "status": result_raw.get("status", "success"),
+                    }
+                    # Store in context for downstream LLM steps
+                    if request_data["hours_ahead"] >= 1.0:
+                        ctx["events_2h"] = result_raw.get("result", "")
+                    else:
+                        ctx["events_30min"] = result_raw.get("result", "")
+
+                elif request_data.get("_direct_call") == "prioritize":
+                    result_raw = _call_calendar_prioritize(request_data["hours"])
+                    result = {
+                        "response": result_raw.get("result", ""),
+                        "status": result_raw.get("status", "success"),
+                    }
+                else:
+                    result = call_process(
+                        request_data["message"],
+                        request_data.get("context", {}),
+                    )
+
+                duration = time.time() - t0
+                total_time += duration
+                prep_results.append({
+                    "step": step,
+                    "result": result,
+                    "duration": duration,
+                    "success": result.get("status") != "error",
+                })
+            except Exception as e:
+                duration = time.time() - t0
+                total_time += duration
+                prep_results.append({
+                    "step": step,
+                    "result": {"response": str(e), "status": "error"},
+                    "duration": duration,
+                    "success": False,
+                })
+
+        progress.progress(1.0)
+        final = []
+        for j, s in enumerate(MCP_PREP_STEPS):
+            ok = prep_results[j]["success"] if j < len(prep_results) else False
+            final.append(f"{'✅' if ok else '❌'} {s['icon']} {s['label']}")
+        status.markdown(" &nbsp;→&nbsp; ".join(final))
+
+        # -- Metrics --
+        st.markdown("---")
+        mcols = st.columns(4)
+        mcols[0].metric("MCP Calls", total)
+        mcols[1].metric("Total Time", f"{total_time:.1f}s")
+        mcols[2].metric("Avg / Step", f"{total_time / total:.1f}s")
+        mcols[3].metric(
+            "Success",
+            f"{sum(1 for r in prep_results if r['success'])}/{total}",
+        )
+
+        # -- Results split by window --
+        st.markdown("---")
+        st.markdown("### 📝 Anticipation — 2 hours before")
+        for pr in prep_results:
+            if pr["step"]["window"] != "2h":
+                continue
+            step = pr["step"]
+            icon = "✅" if pr["success"] else "❌"
+            with st.expander(
+                f"{icon} {step['icon']} {step['label']}  ({pr['duration']:.1f}s)",
+                expanded=True,
+            ):
+                if pr["success"]:
+                    st.markdown(pr["result"].get("response", "_No content_"))
+                else:
+                    st.error(pr["result"].get("response", "Step failed"))
+
+        st.markdown("---")
+        st.markdown("### ⚡ Summary — 30 minutes before")
+        for pr in prep_results:
+            if pr["step"]["window"] != "30min":
+                continue
+            step = pr["step"]
+            icon = "✅" if pr["success"] else "❌"
+            with st.expander(
+                f"{icon} {step['icon']} {step['label']}  ({pr['duration']:.1f}s)",
+                expanded=True,
+            ):
+                if pr["success"]:
+                    st.markdown(pr["result"].get("response", "_No content_"))
+                else:
+                    st.error(pr["result"].get("response", "Step failed"))
+
+        # -- Summary --
+        st.markdown("---")
+        now_str = datetime.now().strftime("%H:%M")
+        st.success(
+            f"**🎯 Smart Prep complete** ({now_str})\n\n"
+            "The system used **MCP tools** to:\n"
+            "1. **Fetch** calendar events via Google Calendar MCP\n"
+            "2. **Prioritize** meetings by importance score\n"
+            "3. **Anticipate** (2h before) — generated prep briefs with talking points\n"
+            "4. **Summarize** (30min before) — executive summaries for imminent meetings\n\n"
+            "*All powered by the MCP pipeline — calendar data flows directly into the AI.*"
         )
 
 

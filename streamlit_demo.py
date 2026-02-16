@@ -1,7 +1,7 @@
-"""Strowger AI — Anticipation Demo (Streamlit Chat UI).
+"""Strowger AI — Anticipation Demo.
 
-Showcases how the system proactively chains actions: classify → reply →
-check calendar → extract deadlines — all from a single input.
+Simulates an incoming email and shows how the system automatically
+classifies, suggests replies, extracts deadlines, and updates the calendar.
 """
 
 import streamlit as st
@@ -10,223 +10,59 @@ import json
 import time
 from datetime import datetime
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
 API_BASE = "http://localhost:8000"
 
 # ---------------------------------------------------------------------------
-# Anticipation chains — the core demo concept
+# Sample emails (simulate inbox)
 # ---------------------------------------------------------------------------
-# Each scenario defines a sequence of steps the system will execute
-# automatically, showing how it "anticipates" what the user needs.
 
-ANTICIPATION_SCENARIOS = {
-    "📧 New Email Received": {
-        "description": "Paste an email and watch the system automatically classify it, suggest replies, and detect deadlines.",
-        "input_fields": {
-            "subject": "Urgent: Sprint Review moved to Friday + deliverables due",
-            "body": (
-                "Hi team,\n\n"
-                "The sprint review has been moved to Friday at 3pm due to a client conflict. "
-                "Please make sure all deliverables are submitted by Thursday evening.\n\n"
-                "Also, the quarterly report deadline is February 28th. "
-                "Let me know if you need any help.\n\n"
-                "Best,\nSarah"
-            ),
-            "sender": "sarah.manager@company.com",
-        },
-        "steps": [
-            {
-                "label": "Classifying email",
-                "icon": "📧",
-                "action": "email_classify",
-                "build_request": lambda fields, prev: {
-                    "message": "classifie cet email",
-                    "context": {
-                        "task": "email_classify",
-                        "subject": fields["subject"],
-                        "body": fields["body"],
-                        "sender": fields["sender"],
-                    },
-                },
-            },
-            {
-                "label": "Generating reply suggestions",
-                "icon": "💬",
-                "action": "email_reply",
-                "build_request": lambda fields, prev: {
-                    "message": "reply to this email",
-                    "context": {
-                        "task": "email_reply",
-                        "subject": fields["subject"],
-                        "body": fields["body"],
-                        "sender": fields["sender"],
-                    },
-                },
-            },
-            {
-                "label": "Extracting deadlines from email",
-                "icon": "⏰",
-                "action": "doc_deadlines",
-                "build_request": lambda fields, prev: {
-                    "message": "extract deadlines",
-                    "context": {
-                        "task": "doc_deadlines",
-                        "text": f"Subject: {fields['subject']}\n\n{fields['body']}",
-                    },
-                },
-            },
-            {
-                "label": "Checking calendar for conflicts",
-                "icon": "📅",
-                "action": "calendar_check",
-                "build_request": lambda fields, prev: {
-                    "message": "montre mon agenda de cette semaine",
-                    "context": {},
-                },
-            },
-            {
-                "label": "Adding deadlines to calendar",
-                "icon": "📅",
-                "action": "calendar_create_from_deadlines",
-                "depends_on": 2,
-                "build_request": lambda fields, prev: _build_calendar_from_deadlines(prev),
-            },
-        ],
+SAMPLE_EMAILS = {
+    "Urgent — Sprint Review rescheduled": {
+        "sender": "sarah.manager@company.com",
+        "sender_name": "Sarah Kobbi",
+        "subject": "Urgent: Sprint Review moved to Friday + deliverables due",
+        "body": (
+            "Hi team,\n\n"
+            "The sprint review has been moved to Friday at 3pm due to a client conflict. "
+            "Please make sure all deliverables are submitted by Thursday evening.\n\n"
+            "Also, the quarterly report deadline is February 28th. "
+            "Let me know if you need any help.\n\n"
+            "Best,\nSarah"
+        ),
+        "time": "10:32 AM",
     },
-    "📄 Document Intelligence": {
-        "description": "Submit a document and watch the system extract topics, analyze structure, and find deadlines.",
-        "input_fields": {
-            "text": (
-                "# Projet IA Santé — Compte Rendu\n\n"
-                "## 1. Contexte\n"
-                "L'intelligence artificielle transforme le secteur de la santé. "
-                "Les modèles de deep learning permettent de détecter des maladies "
-                "à partir d'images médicales.\n\n"
-                "## 2. Objectifs\n"
-                "- Développer un prototype de détection avant le 15 mars 2026\n"
-                "- Valider le dataset avant le 1er mars\n"
-                "- Présentation au comité le 20 mars\n\n"
-                "## 3. Architecture Technique\n"
-                "Le système utilise un pipeline RAG avec LangGraph pour "
-                "l'orchestration des agents. Le traitement du langage naturel "
-                "facilite l'analyse des dossiers patients.\n\n"
-                "## 4. Prochaines étapes\n"
-                "La revue de code est prévue pour vendredi prochain. "
-                "Le déploiement en staging est planifié pour le 10 mars."
-            ),
-        },
-        "steps": [
-            {
-                "label": "Extracting topics",
-                "icon": "📑",
-                "action": "doc_topics",
-                "build_request": lambda fields, prev: {
-                    "message": "quels sont les sujets de ce document",
-                    "context": {"task": "doc_topics", "text": fields["text"]},
-                },
-            },
-            {
-                "label": "Analyzing document structure",
-                "icon": "🏗️",
-                "action": "doc_structure",
-                "build_request": lambda fields, prev: {
-                    "message": "analyse la structure",
-                    "context": {"task": "doc_structure", "text": fields["text"]},
-                },
-            },
-            {
-                "label": "Detecting deadlines",
-                "icon": "⏰",
-                "action": "doc_deadlines",
-                "build_request": lambda fields, prev: {
-                    "message": "extract deadlines",
-                    "context": {"task": "doc_deadlines", "text": fields["text"]},
-                },
-            },
-            {
-                "label": "Adding deadlines to calendar",
-                "icon": "📅",
-                "action": "calendar_create_from_deadlines",
-                "depends_on": 2,
-                "build_request": lambda fields, prev: _build_calendar_from_deadlines(prev),
-            },
-        ],
+    "Interview confirmation": {
+        "sender": "hr@techcorp.com",
+        "sender_name": "HR TechCorp",
+        "subject": "Interview for Data Science position — next steps",
+        "body": (
+            "Dear candidate,\n\n"
+            "We are happy to move forward with your application for the Data Science position. "
+            "Please let us know your availability for a technical interview next week.\n\n"
+            "The interview will last approximately 1 hour and will cover machine learning "
+            "fundamentals and a coding exercise.\n\n"
+            "Please confirm before Wednesday.\n\n"
+            "Best regards,\nHR Team"
+        ),
+        "time": "9:15 AM",
     },
-    "📅 Smart Calendar Assistant": {
-        "description": "Ask about your schedule and watch the system fetch events, detect conflicts, and prioritize your day.",
-        "input_fields": {},
-        "steps": [
-            {
-                "label": "Fetching your calendar",
-                "icon": "📅",
-                "action": "calendar_list",
-                "build_request": lambda fields, prev: {
-                    "message": "montre mon agenda de cette semaine",
-                    "context": {},
-                },
-            },
-            {
-                "label": "Prioritizing events",
-                "icon": "⭐",
-                "action": "calendar_prioritize",
-                "build_request": lambda fields, prev: {
-                    "message": "prioritize my meetings for the week",
-                    "context": {},
-                },
-            },
-        ],
-    },
-    "💬 Free Chat (AI routing)": {
-        "description": "Type anything. The AI autonomously decides which tools to invoke.",
-        "input_fields": {},
-        "steps": [],
+    "Project deadline reminder": {
+        "sender": "nour.directrice@client-corp.com",
+        "sender_name": "Nour Directrice",
+        "subject": "Rappel: livrables projet IA et comite de pilotage",
+        "body": (
+            "Bonjour equipe,\n\n"
+            "Je vous rappelle les echeances importantes:\n"
+            "- Prototype de detection: livraison avant le 15 mars 2026\n"
+            "- Validation du dataset: avant le 1er mars\n"
+            "- Presentation au comite: le 20 mars a 10h\n"
+            "- Revue de code: vendredi prochain\n\n"
+            "Merci de me confirmer que tout est en bonne voie.\n\n"
+            "Cordialement,\nNour"
+        ),
+        "time": "8:45 AM",
     },
 }
-
-STEP_STATUS_ICONS = {
-    "pending": "⬜",
-    "running": "🔄",
-    "done": "✅",
-    "error": "❌",
-}
-
-# ---------------------------------------------------------------------------
-# Deadline → Calendar helper
-# ---------------------------------------------------------------------------
-
-def _parse_deadlines_from_result(step_results: list) -> list:
-    """Extract deadline list from a previous step result."""
-    for sr in step_results:
-        if sr["step"]["action"] == "doc_deadlines" and sr["success"]:
-            response_text = sr["result"].get("response", "")
-            try:
-                data = json.loads(response_text)
-                return data.get("deadlines", [])
-            except (json.JSONDecodeError, TypeError):
-                pass
-    return []
-
-
-def _build_calendar_from_deadlines(step_results: list) -> dict | None:
-    """Build a calendar creation request from extracted deadlines."""
-    deadlines = _parse_deadlines_from_result(step_results)
-    if not deadlines:
-        return None
-    # Build a natural language message asking to create all deadlines as events
-    parts = []
-    for dl in deadlines:
-        date = dl.get("date", "")
-        desc = dl.get("description", "")
-        parts.append(f"- {desc} ({date})")
-    deadline_list = "\n".join(parts)
-    return {
-        "message": f"ajoute ces deadlines à mon agenda:\n{deadline_list}",
-        "context": {},
-    }
-
 
 # ---------------------------------------------------------------------------
 # API helpers
@@ -234,24 +70,233 @@ def _build_calendar_from_deadlines(step_results: list) -> dict | None:
 
 def check_api_health() -> bool:
     try:
-        r = requests.get(f"{API_BASE}/health", timeout=3)
-        return r.status_code == 200
+        return requests.get(f"{API_BASE}/health", timeout=3).status_code == 200
     except Exception:
         return False
 
 
 def call_process(message: str, context: dict) -> dict:
-    payload = {"message": message, "context": context}
-    r = requests.post(f"{API_BASE}/process", json=payload, timeout=60)
+    r = requests.post(
+        f"{API_BASE}/process",
+        json={"message": message, "context": context},
+        timeout=60,
+    )
     return r.json()
 
 
+def safe_parse_json(text: str) -> dict | None:
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
 # ---------------------------------------------------------------------------
-# Page setup
+# Result renderers — clean UI, no raw JSON
+# ---------------------------------------------------------------------------
+
+IMPORTANCE_COLORS = {
+    "high": ("red", "HAUTE"),
+    "medium": ("orange", "MOYENNE"),
+    "low": ("green", "BASSE"),
+}
+
+URGENCY_COLORS = {
+    "critical": "red",
+    "high": "orange",
+    "medium": "blue",
+    "low": "green",
+}
+
+
+def render_classification(response_text: str):
+    """Render email classification as a structured card."""
+    data = safe_parse_json(response_text)
+    if not data:
+        st.markdown(response_text)
+        return
+
+    importance = data.get("importance", "medium")
+    color, label = IMPORTANCE_COLORS.get(importance, ("gray", importance.upper()))
+    score = data.get("score", 0)
+    category = data.get("category", "other")
+    reasoning = data.get("reasoning", "")
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Importance", label)
+    col2.metric("Category", category.replace("_", " ").title())
+    col3.metric("Confidence", f"{score:.0%}" if isinstance(score, float) else str(score))
+
+    if reasoning:
+        st.caption(f"Reasoning: {reasoning}")
+
+
+def render_replies(response_text: str):
+    """Render reply suggestions as tabs by tone."""
+    data = safe_parse_json(response_text)
+    if not data:
+        st.markdown(response_text)
+        return
+
+    replies = data.get("replies", [])
+    if not replies:
+        st.markdown(response_text)
+        return
+
+    tone_labels = [r.get("tone", f"Option {i+1}").title() for i, r in enumerate(replies)]
+    reply_tabs = st.tabs(tone_labels)
+
+    for tab, reply in zip(reply_tabs, replies):
+        with tab:
+            subject = reply.get("subject", "")
+            body = reply.get("body", "")
+            reasoning = reply.get("reasoning", "")
+
+            if subject:
+                st.markdown(f"**Subject:** {subject}")
+            st.markdown(body)
+            if reasoning:
+                st.caption(f"Why this tone: {reasoning}")
+
+
+def render_deadlines(response_text: str):
+    """Render deadlines as a clean table."""
+    data = safe_parse_json(response_text)
+    if not data:
+        st.markdown(response_text)
+        return
+
+    deadlines = data.get("deadlines", [])
+    if not deadlines:
+        st.info("No deadlines detected in this email.")
+        return
+
+    for dl in deadlines:
+        urgency = dl.get("urgency", "medium")
+        color = URGENCY_COLORS.get(urgency, "gray")
+        date = dl.get("date", "N/A")
+        desc = dl.get("description", "")
+        confidence = dl.get("confidence", 0)
+
+        st.markdown(
+            f":{color}[**{urgency.upper()}**] &nbsp; "
+            f"**{desc}** &mdash; {date} &nbsp; "
+            f"*(confidence: {confidence:.0%})*"
+        )
+
+
+def render_calendar(response_text: str):
+    """Render calendar response as readable text."""
+    st.markdown(response_text or "_No events found_")
+
+
+def render_calendar_created(response_text: str):
+    """Render calendar creation confirmation."""
+    st.markdown(response_text or "_Events added_")
+
+
+# Map action → renderer
+RENDERERS = {
+    "email_classify": render_classification,
+    "email_reply": render_replies,
+    "doc_deadlines": render_deadlines,
+    "calendar_check": render_calendar,
+    "calendar_create_from_deadlines": render_calendar_created,
+}
+
+
+# ---------------------------------------------------------------------------
+# Deadline → Calendar helper
+# ---------------------------------------------------------------------------
+
+def _parse_deadlines_from_result(step_results: list) -> list:
+    for sr in step_results:
+        if sr["step"]["action"] == "doc_deadlines" and sr["success"]:
+            data = safe_parse_json(sr["result"].get("response", ""))
+            if data:
+                return data.get("deadlines", [])
+    return []
+
+
+def _build_calendar_from_deadlines(step_results: list) -> dict | None:
+    deadlines = _parse_deadlines_from_result(step_results)
+    if not deadlines:
+        return None
+    parts = [f"- {dl.get('description', '')} ({dl.get('date', '')})" for dl in deadlines]
+    return {
+        "message": f"ajoute ces deadlines a mon agenda:\n" + "\n".join(parts),
+        "context": {},
+    }
+
+
+# ---------------------------------------------------------------------------
+# Pipeline steps definition
+# ---------------------------------------------------------------------------
+
+PIPELINE_STEPS = [
+    {
+        "label": "Classifying email",
+        "icon": "📧",
+        "action": "email_classify",
+        "build_request": lambda f, prev: {
+            "message": "classifie cet email",
+            "context": {
+                "task": "email_classify",
+                "subject": f["subject"],
+                "body": f["body"],
+                "sender": f["sender"],
+            },
+        },
+    },
+    {
+        "label": "Generating reply suggestions",
+        "icon": "💬",
+        "action": "email_reply",
+        "build_request": lambda f, prev: {
+            "message": "reply to this email",
+            "context": {
+                "task": "email_reply",
+                "subject": f["subject"],
+                "body": f["body"],
+                "sender": f["sender"],
+            },
+        },
+    },
+    {
+        "label": "Extracting deadlines",
+        "icon": "⏰",
+        "action": "doc_deadlines",
+        "build_request": lambda f, prev: {
+            "message": "extract deadlines",
+            "context": {
+                "task": "doc_deadlines",
+                "text": f"Subject: {f['subject']}\n\n{f['body']}",
+            },
+        },
+    },
+    {
+        "label": "Checking calendar conflicts",
+        "icon": "📅",
+        "action": "calendar_check",
+        "build_request": lambda f, prev: {
+            "message": "montre mon agenda de cette semaine",
+            "context": {},
+        },
+    },
+    {
+        "label": "Adding deadlines to calendar",
+        "icon": "📅",
+        "action": "calendar_create_from_deadlines",
+        "build_request": lambda f, prev: _build_calendar_from_deadlines(prev),
+    },
+]
+
+# ---------------------------------------------------------------------------
+# Page config
 # ---------------------------------------------------------------------------
 
 st.set_page_config(
-    page_title="Strowger AI — Anticipation Demo",
+    page_title="Strowger AI",
     page_icon="🧠",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -269,272 +314,209 @@ with st.sidebar:
     if api_ok:
         st.success("API Connected", icon="✅")
     else:
-        st.error("API Offline — start the server first", icon="🔴")
+        st.error("API Offline", icon="🔴")
         st.code("uvicorn app.main:app --port 8000", language="bash")
         st.stop()
 
     st.divider()
-    st.subheader("What is anticipation?")
+    st.subheader("Anticipation Pipeline")
     st.markdown(
-        "Unlike a simple chatbot, Strowger AI **chains actions automatically**.\n\n"
-        "From a single input, it:\n"
-        "1. **Understands** intent via LLM routing\n"
-        "2. **Executes** the primary task\n"
-        "3. **Anticipates** follow-up needs\n"
-        "4. **Chains** additional actions proactively\n\n"
-        "No extra prompts needed."
+        "When an email arrives, the system **automatically**:\n\n"
+        "1. 📧 Classifies importance\n"
+        "2. 💬 Drafts replies (3 tones)\n"
+        "3. ⏰ Extracts deadlines\n"
+        "4. 📅 Checks calendar conflicts\n"
+        "5. 📅 Adds deadlines to calendar\n\n"
+        "**Zero manual steps.**"
     )
     st.divider()
-    st.subheader("Pipeline")
     st.markdown(
         "```\n"
-        "Input → Decision Node (LLM)\n"
-        "  ├─→ email_classify\n"
-        "  ├─→ email_reply\n"
-        "  ├─→ doc_topics\n"
-        "  ├─→ doc_structure\n"
-        "  ├─→ doc_deadlines\n"
-        "  ├─→ calendar_*\n"
-        "  ├─→ web_search\n"
-        "  └─→ response\n"
+        "Email → LangGraph Decision\n"
+        "  ├─ classify  (importance)\n"
+        "  ├─ reply     (3 tones)\n"
+        "  ├─ deadlines (dates)\n"
+        "  ├─ calendar  (conflicts)\n"
+        "  └─ create    (add events)\n"
         "```"
     )
-
-# ---------------------------------------------------------------------------
-# Session state
-# ---------------------------------------------------------------------------
-
-if "results" not in st.session_state:
-    st.session_state.results = []
 
 # ---------------------------------------------------------------------------
 # Main area
 # ---------------------------------------------------------------------------
 
 st.title("Strowger AI — Anticipation Demo")
-st.markdown(
-    "Watch how the system **thinks ahead**. One input triggers a full chain of intelligent actions."
+st.markdown("Select an incoming email. The system processes it **end-to-end** automatically.")
+
+# ---------------------------------------------------------------------------
+# Inbox simulation
+# ---------------------------------------------------------------------------
+
+st.markdown("### Inbox")
+
+# Render emails as clickable cards
+email_names = list(SAMPLE_EMAILS.keys())
+
+cols = st.columns(len(email_names))
+for col, name in zip(cols, email_names):
+    email = SAMPLE_EMAILS[name]
+    with col:
+        st.markdown(
+            f"**{email['sender_name']}** &nbsp; `{email['time']}`\n\n"
+            f"**{email['subject']}**\n\n"
+            f"{email['body'][:80]}..."
+        )
+
+selected_email_name = st.selectbox(
+    "Select email to process",
+    email_names,
+    label_visibility="collapsed",
 )
 
-# Scenario tabs
-scenario_names = list(ANTICIPATION_SCENARIOS.keys())
-tabs = st.tabs(scenario_names)
+email = SAMPLE_EMAILS[selected_email_name]
 
-for tab, name in zip(tabs, scenario_names):
-    scenario = ANTICIPATION_SCENARIOS[name]
+# Show full email
+with st.expander(f"Full email from {email['sender_name']}", expanded=True):
+    st.markdown(f"**From:** {email['sender_name']} &lt;{email['sender']}&gt;")
+    st.markdown(f"**Subject:** {email['subject']}")
+    st.markdown(f"**Time:** {email['time']}")
+    st.divider()
+    st.markdown(email["body"])
 
-    with tab:
-        st.markdown(f"**{scenario['description']}**")
+# ---------------------------------------------------------------------------
+# Process button
+# ---------------------------------------------------------------------------
 
-        # -- Free chat mode --
-        if name == "💬 Free Chat (AI routing)":
-            user_input = st.text_input(
-                "Type your message",
-                placeholder="e.g. 'cherche des articles sur le machine learning'",
-                key="free_chat_input",
-            )
-            if st.button("Send", key="free_chat_send", type="primary"):
-                if user_input.strip():
-                    with st.spinner("AI is routing your request..."):
-                        t0 = time.time()
-                        result = call_process(user_input.strip(), {})
-                        duration = time.time() - t0
+if st.button(
+    "Process Email  —  Run Anticipation Pipeline",
+    type="primary",
+    use_container_width=True,
+):
+    fields = {
+        "subject": email["subject"],
+        "body": email["body"],
+        "sender": email["sender"],
+    }
+    total = len(PIPELINE_STEPS)
+    step_results = []
+    total_time = 0.0
 
-                    st.markdown("---")
-                    col1, col2 = st.columns([3, 1])
-                    with col1:
-                        st.markdown("### 🤖 Response")
-                        st.markdown(result.get("response", "_No response_"))
-                    with col2:
-                        st.metric("Time", f"{duration:.1f}s")
-                        details = {
-                            k: v
-                            for k, v in result.items()
-                            if k not in ("response", "status")
-                        }
-                        if details:
-                            with st.expander("Details"):
-                                st.json(details)
+    # -- Progress bar --
+    st.markdown("---")
+    st.markdown("### Pipeline")
+    progress_bar = st.progress(0)
+    status_placeholder = st.empty()
+
+    for i, step in enumerate(PIPELINE_STEPS):
+        # Update progress display
+        progress_bar.progress(i / total)
+        labels = []
+        for j, s in enumerate(PIPELINE_STEPS):
+            if j < i:
+                labels.append(f"✅ {s['icon']} {s['label']}")
+            elif j == i:
+                labels.append(f"🔄 **{s['icon']} {s['label']}...**")
+            else:
+                labels.append(f"⬜ {s['icon']} {s['label']}")
+        status_placeholder.markdown(" &nbsp;→&nbsp; ".join(labels))
+
+        # Execute
+        request_data = step["build_request"](fields, step_results)
+        t0 = time.time()
+
+        if request_data is None:
+            duration = time.time() - t0
+            total_time += duration
+            step_results.append({
+                "step": step,
+                "result": {"response": "Skipped — no deadlines found", "status": "skipped"},
+                "duration": duration,
+                "success": False,
+            })
             continue
 
-        # -- Anticipation scenarios --
-
-        # Editable input fields
-        fields = {}
-        if scenario["input_fields"]:
-            st.markdown("#### Input")
-            for field_name, default_value in scenario["input_fields"].items():
-                if field_name == "text" or field_name == "body":
-                    fields[field_name] = st.text_area(
-                        field_name.replace("_", " ").title(),
-                        value=default_value,
-                        height=200,
-                        key=f"{name}_{field_name}",
-                    )
-                else:
-                    fields[field_name] = st.text_input(
-                        field_name.replace("_", " ").title(),
-                        value=default_value,
-                        key=f"{name}_{field_name}",
-                    )
-
-        # Launch button
-        run_key = f"run_{name}"
-        if st.button(
-            f"Run Anticipation Chain ({len(scenario['steps'])} steps)",
-            key=run_key,
-            type="primary",
-            use_container_width=True,
-        ):
-            st.markdown("---")
-
-            # -- Pipeline progress header --
-            st.markdown("### Anticipation Pipeline")
-
-            progress_bar = st.progress(0)
-            status_container = st.container()
-
-            step_results = []
-            total = len(scenario["steps"])
-            total_time = 0.0
-
-            for i, step in enumerate(scenario["steps"]):
-                # Update progress
-                progress_bar.progress((i) / total)
-
-                # Show current step status
-                with status_container:
-                    cols = st.columns(total)
-                    for j in range(total):
-                        with cols[j]:
-                            s = scenario["steps"][j]
-                            if j < i:
-                                st.markdown(f"✅ **{s['icon']} {s['label']}**")
-                            elif j == i:
-                                st.markdown(f"🔄 **{s['icon']} {s['label']}...**")
-                            else:
-                                st.markdown(f"⬜ {s['icon']} {s['label']}")
-
-                # Execute the step
-                request_data = step["build_request"](fields, step_results)
-                t0 = time.time()
-
-                # If build_request returned None, the dependency had no data
-                if request_data is None:
-                    duration = time.time() - t0
-                    total_time += duration
-                    step_results.append({
-                        "step": step,
-                        "result": {"response": "Skipped — no data from previous step", "status": "skipped"},
-                        "duration": duration,
-                        "success": False,
-                    })
-                    continue
-
-                try:
-                    result = call_process(
-                        request_data["message"],
-                        request_data.get("context", {}),
-                    )
-                    duration = time.time() - t0
-                    total_time += duration
-                    step_results.append({
-                        "step": step,
-                        "result": result,
-                        "duration": duration,
-                        "success": result.get("status") != "error",
-                    })
-                except Exception as e:
-                    duration = time.time() - t0
-                    total_time += duration
-                    step_results.append({
-                        "step": step,
-                        "result": {"response": str(e)},
-                        "duration": duration,
-                        "success": False,
-                    })
-
-            # Final progress
-            progress_bar.progress(1.0)
-            with status_container:
-                cols = st.columns(total)
-                for j in range(total):
-                    with cols[j]:
-                        s = scenario["steps"][j]
-                        ok = step_results[j]["success"]
-                        icon = "✅" if ok else "❌"
-                        st.markdown(f"{icon} **{s['icon']} {s['label']}**")
-
-            # -- Summary metrics --
-            st.markdown("---")
-            st.markdown("### Results")
-
-            mcols = st.columns(3)
-            mcols[0].metric("Total Steps", total)
-            mcols[1].metric("Total Time", f"{total_time:.1f}s")
-            mcols[2].metric(
-                "Success Rate",
-                f"{sum(1 for r in step_results if r['success'])}/{total}",
+        try:
+            result = call_process(
+                request_data["message"],
+                request_data.get("context", {}),
             )
+            duration = time.time() - t0
+            total_time += duration
+            step_results.append({
+                "step": step,
+                "result": result,
+                "duration": duration,
+                "success": result.get("status") != "error",
+            })
+        except Exception as e:
+            duration = time.time() - t0
+            total_time += duration
+            step_results.append({
+                "step": step,
+                "result": {"response": str(e), "status": "error"},
+                "duration": duration,
+                "success": False,
+            })
 
-            # -- Detailed results per step --
-            for i, sr in enumerate(step_results):
-                step = sr["step"]
-                result = sr["result"]
-                duration = sr["duration"]
-                success = sr["success"]
+    # Final progress
+    progress_bar.progress(1.0)
+    final_labels = []
+    for j, s in enumerate(PIPELINE_STEPS):
+        ok = step_results[j]["success"] if j < len(step_results) else False
+        icon = "✅" if ok else "❌"
+        final_labels.append(f"{icon} {s['icon']} {s['label']}")
+    status_placeholder.markdown(" &nbsp;→&nbsp; ".join(final_labels))
 
-                icon = "✅" if success else "❌"
-                with st.expander(
-                    f"{icon} Step {i + 1}: {step['icon']} {step['label']} — {duration:.1f}s",
-                    expanded=(i == 0),
-                ):
-                    response = result.get("response", "")
-                    if success:
-                        st.markdown(response or "_No content_")
-                    else:
-                        st.error(response or "Step failed")
+    # -- Metrics --
+    st.markdown("---")
+    mcols = st.columns(4)
+    mcols[0].metric("Steps", total)
+    mcols[1].metric("Total Time", f"{total_time:.1f}s")
+    mcols[2].metric("Avg / Step", f"{total_time / total:.1f}s")
+    mcols[3].metric(
+        "Success",
+        f"{sum(1 for r in step_results if r['success'])}/{total}",
+    )
 
-                    details = {
-                        k: v
-                        for k, v in result.items()
-                        if k not in ("response", "status")
-                    }
-                    if details:
-                        st.json(details)
+    # -- Detailed results --
+    st.markdown("---")
+    st.markdown("### Results")
 
-            # -- Anticipation summary --
-            st.markdown("---")
-            st.markdown("### 🧠 What the system anticipated")
+    for i, sr in enumerate(step_results):
+        step = sr["step"]
+        result = sr["result"]
+        duration = sr["duration"]
+        success = sr["success"]
+        action = step["action"]
 
-            if name == "📧 New Email Received":
-                st.info(
-                    "From a **single email**, the system automatically:\n"
-                    "1. **Classified** the email by importance and category\n"
-                    "2. **Generated** reply suggestions in multiple tones\n"
-                    "3. **Extracted** deadlines mentioned in the email\n"
-                    "4. **Checked** your calendar for scheduling conflicts\n"
-                    "5. **Added** the deadlines to your calendar as events\n\n"
-                    "*No manual steps required — the AI anticipated every follow-up action.*"
-                )
-            elif name == "📄 Document Intelligence":
-                st.info(
-                    "From a **single document**, the system automatically:\n"
-                    "1. **Identified** the key topics and themes\n"
-                    "2. **Analyzed** the document structure and sections\n"
-                    "3. **Detected** all deadlines and due dates\n"
-                    "4. **Added** the deadlines to your calendar\n\n"
-                    "*The AI understood the document needed multi-dimensional analysis "
-                    "and proactively scheduled the deadlines.*"
-                )
-            elif name == "📅 Smart Calendar Assistant":
-                st.info(
-                    "From a **simple calendar request**, the system:\n"
-                    "1. **Fetched** upcoming events\n"
-                    "2. **Prioritized** meetings by importance\n\n"
-                    "*The AI anticipated that seeing events alone isn't enough — "
-                    "you need to know what matters most.*"
-                )
+        status_icon = "✅" if success else "❌"
+        with st.expander(
+            f"{status_icon} Step {i + 1}: {step['icon']} {step['label']}  ({duration:.1f}s)",
+            expanded=True,
+        ):
+            if not success:
+                st.error(result.get("response", "Step failed"))
+                continue
+
+            response_text = result.get("response", "")
+            renderer = RENDERERS.get(action)
+            if renderer:
+                renderer(response_text)
+            else:
+                st.markdown(response_text or "_No content_")
+
+    # -- Anticipation summary --
+    st.markdown("---")
+    st.info(
+        "**🧠 What the system anticipated**\n\n"
+        f"From a single email by **{email['sender_name']}**, the system:\n"
+        "1. **Classified** the email by importance and category\n"
+        "2. **Generated** reply suggestions in multiple tones\n"
+        "3. **Extracted** all deadlines and due dates\n"
+        "4. **Checked** your calendar for scheduling conflicts\n"
+        "5. **Added** the deadlines to your calendar\n\n"
+        "*No manual steps required — the AI anticipated every follow-up action.*"
+    )
 
 # ---------------------------------------------------------------------------
 # Footer
@@ -542,6 +524,5 @@ for tab, name in zip(tabs, scenario_names):
 
 st.markdown("---")
 st.caption(
-    f"Strowger AI — Anticipation Engine | "
-    f"LangGraph + Bedrock Claude | {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+    f"Strowger AI | LangGraph + Bedrock Claude | {datetime.now().strftime('%Y-%m-%d %H:%M')}"
 )
